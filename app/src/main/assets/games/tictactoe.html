@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>إكس أو - GameVerse</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #15103A; color: #fff; font-family: system-ui, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 14px; gap: 14px;
+    }
+    .hud {
+      display: flex; justify-content: space-between; align-items: center;
+      width: min(92vw, 340px); background: #241C5C; padding: 12px 16px; border-radius: 18px;
+    }
+    .title { font-size: 20px; font-weight: 800; color: #7C5CFF; }
+    .status { font-size: 15px; font-weight: 700; color: #22D3EE; }
+    .board {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+      width: min(92vw, 340px); height: min(92vw, 340px);
+      background: #241C5C; padding: 14px; border-radius: 24px; border: 2px solid #7C5CFF;
+    }
+    .cell {
+      background: #1B144A; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+      font-size: 48px; font-weight: 900; cursor: pointer;
+    }
+    .cell.x { color: #22D3EE; }
+    .cell.o { color: #FF5C8A; }
+    .row { display: flex; gap: 10px; }
+    button {
+      background: #7C5CFF; color: #fff; border: none; border-radius: 14px;
+      padding: 10px 18px; font-weight: 700; font-size: 14px;
+    }
+    button.accent { background: #FFC53D; color: #15103A; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <span class="title">إكس أو</span>
+    <span class="status" id="status">دورك (X)</span>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="row">
+    <button onclick="toggleMode()" id="modeBtn">الوضع: ضد الذكاء</button>
+    <button class="accent" onclick="reset()">لعبة جديدة</button>
+  </div>
+  <script>
+    let cells, turn, over, vsAi = true;
+    const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+    function checkWin(b) {
+      for (const [a,b1,c] of wins) {
+        if (b[a] && b[a] === b[b1] && b[a] === b[c]) return b[a];
+      }
+      return b.every(Boolean) ? "DRAW" : null;
+    }
+
+    function toggleMode() {
+      vsAi = !vsAi;
+      document.getElementById("modeBtn").textContent = vsAi ? "الوضع: ضد الذكاء" : "الوضع: لاعبين";
+      reset();
+    }
+
+    function reset() {
+      cells = Array(9).fill("");
+      turn = "X"; over = false;
+      document.getElementById("status").textContent = "دور X";
+      render();
+    }
+
+    function play(i) {
+      if (over || cells[i]) return;
+      cells[i] = turn;
+      const w = checkWin(cells);
+      if (w) { finish(w); return; }
+      turn = turn === "X" ? "O" : "X";
+      document.getElementById("status").textContent = "دور " + turn;
+      render();
+      if (vsAi && turn === "O" && !over) {
+        setTimeout(aiMove, 220);
+      }
+    }
+
+    function aiMove() {
+      let best = -Infinity, move = -1;
+      for (let i = 0; i < 9; i++) {
+        if (!cells[i]) {
+          cells[i] = "O";
+          const s = minimax(cells, false);
+          cells[i] = "";
+          if (s > best) { best = s; move = i; }
+        }
+      }
+      if (move >= 0) play(move);
+    }
+
+    function minimax(b, isMax) {
+      const w = checkWin(b);
+      if (w === "O") return 10;
+      if (w === "X") return -10;
+      if (w === "DRAW") return 0;
+      let best = isMax ? -Infinity : Infinity;
+      for (let i = 0; i < 9; i++) {
+        if (!b[i]) {
+          b[i] = isMax ? "O" : "X";
+          const val = minimax(b, !isMax);
+          b[i] = "";
+          best = isMax ? Math.max(best, val) : Math.min(best, val);
+        }
+      }
+      return best;
+    }
+
+    function finish(w) {
+      over = true;
+      document.getElementById("status").textContent = w === "DRAW" ? "تعادل!" : ("فاز " + w + "!");
+      render();
+    }
+
+    function render() {
+      const board = document.getElementById("board");
+      board.innerHTML = "";
+      cells.forEach((v, i) => {
+        const d = document.createElement("div");
+        d.className = "cell " + (v ? v.toLowerCase() : "");
+        d.textContent = v;
+        d.onclick = () => play(i);
+        board.appendChild(d);
+      });
+    }
+
+    reset();
+  </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "GameVerse",
+  "description": "منصة ألعاب متكاملة أونلاين وأوفلاين مع دعم المحاكيات وألعاب HTML5",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

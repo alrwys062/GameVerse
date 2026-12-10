@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ruffle Flash Player</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #15103A; color: #fff; font-family: sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    #stage {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+    }
+    ruffle-player {
+      width: 100%; height: 100%; max-width: 100vw; max-height: 100vh;
+    }
+    #status {
+      position: fixed; bottom: 16px; padding: 8px 16px; border-radius: 14px;
+      background: rgba(36, 28, 92, 0.9); color: #22D3EE; font-size: 13px;
+      display: none;
+    }
+  </style>
+  <script>
+    window.RufflePlayer = window.RufflePlayer || {};
+    window.RufflePlayer.config = {
+      autoplay: "on",
+      unmuteOverlay: "visible",
+      backgroundColor: "#15103A",
+      letterbox: "on",
+      scale: "showAll",
+      warnOnUnsupportedContent: false
+    };
+  </script>
+  <script src="https://appassets.androidplatform.net/assets/emulators/ruffle/ruffle.js"></script>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="status"></div>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const swfUrl = params.get("file");
+      const status = document.getElementById("status");
+      if (!swfUrl) {
+        status.style.display = "block";
+        status.textContent = "لم يتم تحديد ملف SWF";
+        return;
+      }
+      window.addEventListener("DOMContentLoaded", () => {
+        try {
+          const ruffle = window.RufflePlayer.newest();
+          const player = ruffle.createPlayer();
+          document.getElementById("stage").appendChild(player);
+          player.load(swfUrl).catch((err) => {
+            status.style.display = "block";
+            status.textContent = "تعذر تشغيل ملف SWF: " + err;
+          });
+        } catch (e) {
+          status.style.display = "block";
+          status.textContent = "خطأ في مشغل Ruffle: " + e.message;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

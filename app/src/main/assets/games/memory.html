@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>الذاكرة - GameVerse</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #15103A; color: #fff; font-family: system-ui, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 14px; gap: 14px;
+    }
+    .hud {
+      display: flex; justify-content: space-between; align-items: center;
+      width: min(92vw, 360px); background: #241C5C; padding: 12px 16px; border-radius: 18px;
+    }
+    .title { font-size: 20px; font-weight: 800; color: #34D399; }
+    .stats { font-size: 14px; font-weight: 700; color: #FFC53D; }
+    .grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+      width: min(92vw, 360px);
+    }
+    .card {
+      aspect-ratio: 1; border-radius: 16px; background: #241C5C; border: 2px solid #7C5CFF;
+      display: flex; align-items: center; justify-content: center; font-size: 30px; cursor: pointer;
+    }
+    .card.open { background: #7C5CFF; border-color: #22D3EE; }
+    .card.matched { background: #34D399; color: #15103A; border-color: #34D399; }
+    button {
+      background: #FFC53D; color: #15103A; border: none; border-radius: 16px;
+      padding: 10px 24px; font-weight: 800; font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <span class="title">الذاكرة</span>
+    <span class="stats">المحاولات: <span id="moves">0</span> | متطابق: <span id="pairs">0</span>/8</span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <button onclick="init()">إعادة اللعب</button>
+  <script>
+    const symbols = ["🎮","🚀","⭐","⚡","💎","🎯","🔥","👾"];
+    let deck, opened, matched, moves, lock;
+
+    function init() {
+      deck = [...symbols, ...symbols].sort(() => Math.random() - 0.5);
+      opened = []; matched = new Set(); moves = 0; lock = false;
+      render();
+    }
+
+    function flip(i) {
+      if (lock || opened.includes(i) || matched.has(i)) return;
+      opened.push(i);
+      render();
+      if (opened.length === 2) {
+        moves++;
+        lock = true;
+        const [a, b] = opened;
+        if (deck[a] === deck[b]) {
+          matched.add(a); matched.add(b);
+          opened = []; lock = false;
+          render();
+        } else {
+          setTimeout(() => { opened = []; lock = false; render(); }, 650);
+        }
+      }
+    }
+
+    function render() {
+      document.getElementById("moves").textContent = moves;
+      document.getElementById("pairs").textContent = matched.size / 2;
+      const g = document.getElementById("grid");
+      g.innerHTML = "";
+      deck.forEach((sym, i) => {
+        const isMatched = matched.has(i);
+        const isOpen = opened.includes(i);
+        const d = document.createElement("div");
+        d.className = "card" + (isMatched ? " matched" : isOpen ? " open" : "");
+        d.textContent = (isMatched || isOpen) ? sym : "?";
+        d.onclick = () => flip(i);
+        g.appendChild(d);
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>

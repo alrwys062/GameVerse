@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>كسر الطوب - GameVerse</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #15103A; color: #fff; font-family: system-ui, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 12px; gap: 12px; touch-action: none;
+    }
+    .hud {
+      display: flex; justify-content: space-between; align-items: center;
+      width: min(94vw, 400px); background: #241C5C; padding: 10px 16px; border-radius: 16px;
+    }
+    .title { font-weight: 800; color: #FF8C42; font-size: 18px; }
+    .score { font-weight: 700; color: #FFC53D; font-size: 15px; }
+    canvas {
+      background: #1E1650; border: 3px solid #7C5CFF; border-radius: 20px;
+      width: min(94vw, 400px); height: auto; aspect-ratio: 4 / 5;
+    }
+    button {
+      background: #FFC53D; color: #15103A; border: none; border-radius: 14px;
+      padding: 10px 22px; font-weight: 800; font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <span class="title">كسر الطوب</span>
+    <span class="score">النقاط: <span id="score">0</span> | الأرواح: <span id="lives">3</span></span>
+  </div>
+  <canvas id="c" width="360" height="450"></canvas>
+  <button onclick="resetGame()">لعبة جديدة</button>
+  <script>
+    const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+    const rowColors = ["#FF5C8A", "#FF8C42", "#FFC53D", "#34D399", "#22D3EE"];
+    let paddleX, paddleW = 84, ball, bricks, score, lives, state, keys = {};
+
+    function resetGame() {
+      paddleX = (canvas.width - paddleW) / 2;
+      ball = { x: canvas.width / 2, y: canvas.height - 55, dx: 3.2, dy: -3.5, r: 8 };
+      score = 0; lives = 3; state = "PLAY";
+      bricks = [];
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 6; c++) {
+          bricks.push({ x: 14 + c * 56, y: 38 + r * 26, w: 50, h: 18, alive: true, color: rowColors[r] });
+        }
+      }
+      updateHud();
+    }
+
+    function updateHud() {
+      document.getElementById("score").textContent = score;
+      document.getElementById("lives").textContent = lives;
+    }
+
+    function step() {
+      if (state === "PLAY") {
+        if (keys["ArrowLeft"]) paddleX -= 6;
+        if (keys["ArrowRight"]) paddleX += 6;
+        paddleX = Math.max(0, Math.min(canvas.width - paddleW, paddleX));
+
+        ball.x += ball.dx; ball.y += ball.dy;
+        if (ball.x - ball.r < 0 || ball.x + ball.r > canvas.width) ball.dx *= -1;
+        if (ball.y - ball.r < 0) ball.dy *= -1;
+
+        // Paddle collision
+        if (ball.y + ball.r >= canvas.height - 28 && ball.y + ball.r <= canvas.height - 14 &&
+            ball.x >= paddleX && ball.x <= paddleX + paddleW && ball.dy > 0) {
+          const hit = (ball.x - (paddleX + paddleW / 2)) / (paddleW / 2);
+          ball.dx = hit * 4.5;
+          ball.dy = -Math.abs(ball.dy);
+        }
+
+        // Brick collision
+        for (const b of bricks) {
+          if (!b.alive) continue;
+          if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+              ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h) {
+            b.alive = false;
+            ball.dy *= -1;
+            score += 20;
+            updateHud();
+            if (bricks.every(k => !k.alive)) state = "WIN";
+            break;
+          }
+        }
+
+        if (ball.y - ball.r > canvas.height) {
+          lives--;
+          updateHud();
+          if (lives <= 0) state = "OVER";
+          else {
+            ball.x = canvas.width / 2; ball.y = canvas.height - 55;
+            ball.dx = 3.2; ball.dy = -3.5;
+          }
+        }
+      }
+      draw();
+      requestAnimationFrame(step);
+    }
+
+    function draw() {
+      ctx.fillStyle = "#1E1650";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      bricks.forEach(b => {
+        if (!b.alive) return;
+        ctx.fillStyle = b.color;
+        ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 6); ctx.fill();
+      });
+
+      ctx.fillStyle = "#7C5CFF";
+      ctx.beginPath(); ctx.roundRect(paddleX, canvas.height - 26, paddleW, 12, 6); ctx.fill();
+
+      ctx.fillStyle = "#FFC53D";
+      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill();
+
+      if (state !== "PLAY") {
+        ctx.fillStyle = "rgba(21,16,58,0.8)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = state === "WIN" ? "#34D399" : "#FF5C8A";
+        ctx.font = "bold 26px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(state === "WIN" ? "أحسنت! فزت!" : "انتهت اللعبة!", canvas.width / 2, canvas.height / 2);
+      }
+    }
+
+    function moveTouch(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (clientX - rect.left) * (canvas.width / rect.width);
+      paddleX = Math.max(0, Math.min(canvas.width - paddleW, x - paddleW / 2));
+    }
+
+    canvas.addEventListener("touchmove", e => moveTouch(e.touches[0].clientX), { passive: true });
+    canvas.addEventListener("mousemove", e => { if (e.buttons) moveTouch(e.clientX); });
+    window.addEventListener("keydown", e => { keys[e.key] = true; });
+    window.addEventListener("keyup", e => { keys[e.key] = false; });
+
+    resetGame();
+    requestAnimationFrame(step);
+  </script>
+</body>
+</html>

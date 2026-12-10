@@ -1,0 +1,191 @@
+[
+  {
+    "id": "poki",
+    "name": "Poki",
+    "url": "https://poki.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "crazygames",
+    "name": "CrazyGames",
+    "url": "https://www.crazygames.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "y8",
+    "name": "Y8",
+    "url": "https://www.y8.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "friv",
+    "name": "Friv",
+    "url": "https://www.friv.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "kizi",
+    "name": "Kizi",
+    "url": "https://kizi.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "miniclip",
+    "name": "Miniclip",
+    "url": "https://www.miniclip.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "silvergames",
+    "name": "SilverGames",
+    "url": "https://www.silvergames.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "gamepix",
+    "name": "GamePix",
+    "url": "https://www.gamepix.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "lagged",
+    "name": "Lagged",
+    "url": "https://lagged.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "gamedistribution",
+    "name": "GameDistribution",
+    "url": "https://gamedistribution.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "armorgames",
+    "name": "Armor Games",
+    "url": "https://armorgames.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "kongregate",
+    "name": "Kongregate",
+    "url": "https://www.kongregate.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "itch_html5",
+    "name": "itch.io",
+    "url": "https://itch.io/games/html5",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "addictinggames",
+    "name": "Addicting Games",
+    "url": "https://www.addictinggames.com",
+    "category": "BROWSER",
+    "isCustom": false
+  },
+  {
+    "id": "now_gg",
+    "name": "now.gg",
+    "url": "https://now.gg",
+    "category": "ANDROID_ONLINE",
+    "isCustom": false
+  },
+  {
+    "id": "geforcenow",
+    "name": "GeForce NOW",
+    "url": "https://play.geforcenow.com",
+    "category": "CLOUD_PC",
+    "isCustom": false
+  },
+  {
+    "id": "xbox_cloud",
+    "name": "Xbox Cloud",
+    "url": "https://www.xbox.com/play",
+    "category": "CLOUD_PC",
+    "isCustom": false
+  },
+  {
+    "id": "boosteroid",
+    "name": "Boosteroid",
+    "url": "https://boosteroid.com",
+    "category": "CLOUD_PC",
+    "isCustom": false
+  },
+  {
+    "id": "amazon_luna",
+    "name": "Amazon Luna",
+    "url": "https://luna.amazon.com",
+    "category": "CLOUD_PC",
+    "isCustom": false
+  },
+  {
+    "id": "dos_zone",
+    "name": "DOS.Zone",
+    "url": "https://dos.zone",
+    "category": "CLASSIC_PC",
+    "isCustom": false
+  },
+  {
+    "id": "playclassic",
+    "name": "PlayClassic",
+    "url": "https://playclassic.games",
+    "category": "CLASSIC_PC",
+    "isCustom": false
+  },
+  {
+    "id": "classicreload",
+    "name": "ClassicReload",
+    "url": "https://classicreload.com",
+    "category": "CLASSIC_PC",
+    "isCustom": false
+  },
+  {
+    "id": "archive_msdos",
+    "name": "Internet Archive DOS",
+    "url": "https://archive.org/details/softwarelibrary_msdos_games",
+    "category": "CLASSIC_PC",
+    "isCustom": false
+  },
+  {
+    "id": "retrogames_cz",
+    "name": "RetroGames.cz",
+    "url": "https://www.retrogames.cz",
+    "category": "CLASSIC_PC",
+    "isCustom": false
+  },
+  {
+    "id": "dosgames",
+    "name": "DOSGames",
+    "url": "https://www.dosgames.com",
+    "category": "CLASSIC_PC",
+    "isCustom": false
+  },
+  {
+    "id": "newgrounds",
+    "name": "Newgrounds",
+    "url": "https://www.newgrounds.com",
+    "category": "FLASH",
+    "isCustom": false
+  },
+  {
+    "id": "archive_flash",
+    "name": "Internet Archive Flash",
+    "url": "https://archive.org/details/softwarelibrary_flash",
+    "category": "FLASH",
+    "isCustom": false
+  }
+]

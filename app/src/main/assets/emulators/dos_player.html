@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>js-dos Player</title>
+  <link rel="stylesheet" href="https://appassets.androidplatform.net/assets/emulators/jsdos/js-dos.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #15103A; color: #fff; font-family: sans-serif;
+    }
+    #dos {
+      width: 100%; height: 100%;
+    }
+    #status {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(36, 28, 92, 0.95); color: #22D3EE; padding: 14px 22px;
+      border-radius: 16px; display: none; text-align: center; z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div id="dos"></div>
+  <div id="status"></div>
+  <script src="https://appassets.androidplatform.net/assets/emulators/jsdos/js-dos.js"></script>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const bundleUrl = params.get("file");
+      const status = document.getElementById("status");
+      if (!bundleUrl) {
+        status.style.display = "block";
+        status.textContent = "لم يتم تحديد ملف DOS";
+        return;
+      }
+      try {
+        Dos(document.getElementById("dos"), {
+          url: bundleUrl,
+          backend: "dosbox",
+          pathPrefix: "https://appassets.androidplatform.net/assets/emulators/jsdos/emulators/",
+          autoStart: true,
+          theme: "dark"
+        });
+      } catch (e) {
+        status.style.display = "block";
+        status.textContent = "تعذر تشغيل DOS: " + e.message;
+      }
+    })();
+  </script>
+</body>
+</html>
