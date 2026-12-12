@@ -237,16 +237,19 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `gemini ai service supports custom model config and key validation cleanly`() = runTest {
+    fun `gemini ai service defaults to gemini-3_5-flash-lite and persists custom model selection`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val keyManager = SecureKeyManager(context)
         val settingsStore = SettingsDataStore(context)
-        settingsStore.setGeminiRestModel("gemini-2.5-pro")
-        assertEquals("gemini-2.5-pro", settingsStore.getCurrent().geminiRestModel)
+        assertEquals("gemini-3.5-flash-lite", settingsStore.getCurrent().geminiRestModel)
 
-        val service = GeminiAiService(context, keyManager, settingsStore)
-        assertEquals("gemini-2.5-flash", service.sanitizeModelName(""))
-        assertEquals("gemini-2.5-pro", service.sanitizeModelName("models/gemini-2.5-pro"))
+        settingsStore.setGeminiRestModel("gemini-3.8-flash")
+        val reloadedStore = SettingsDataStore(context)
+        assertEquals("gemini-3.8-flash", reloadedStore.getCurrent().geminiRestModel)
+
+        val service = GeminiAiService(context, keyManager, reloadedStore)
+        assertEquals("gemini-3.5-flash-lite", service.sanitizeModelName(""))
+        assertEquals("gemini-3.8-flash", service.sanitizeModelName("models/gemini-3.8-flash"))
 
         val emptyTestResult = service.testApiKey(rawKeyOverride = "")
         assertTrue(emptyTestResult is AiResult.Error)

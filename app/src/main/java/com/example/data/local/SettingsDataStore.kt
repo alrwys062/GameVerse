@@ -85,7 +85,7 @@ class SettingsDataStore(private val context: Context) {
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID] ?: "profile_gamepad_pro",
             disconnectAlertEnabled = prefs[Keys.DISCONNECT_ALERT_ENABLED] ?: true,
-            geminiRestModel = prefs[Keys.GEMINI_REST_MODEL] ?: "gemini-2.5-flash"
+            geminiRestModel = prefs[Keys.GEMINI_REST_MODEL] ?: "gemini-3.5-flash-lite"
         )
     }
 
@@ -152,7 +152,7 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setActiveProfileId(profileId: String) { context.dataStore.edit { it[Keys.ACTIVE_PROFILE_ID] = profileId } }
     suspend fun setDisconnectAlertEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.DISCONNECT_ALERT_ENABLED] = enabled } }
     suspend fun setGeminiRestModel(model: String) {
-        val clean = model.trim().ifBlank { "gemini-2.5-flash" }
+        val clean = model.trim().removePrefix("models/").ifBlank { "gemini-3.5-flash-lite" }
         context.dataStore.edit { it[Keys.GEMINI_REST_MODEL] = clean }
     }
 

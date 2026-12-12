@@ -35,7 +35,7 @@ import java.net.UnknownHostException
 private const val TAG = "GeminiAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-const val DEFAULT_GEMINI_REST_MODEL = "gemini-2.5-flash"
+const val DEFAULT_GEMINI_REST_MODEL = "gemini-3.5-flash-lite"
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
