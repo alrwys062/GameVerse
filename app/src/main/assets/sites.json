@@ -1,136 +1,278 @@
 [
   {
-    "id": "poki",
-    "name": "Poki",
-    "url": "https://poki.com",
+    "id": "itch_html5",
+    "name": "itch.io",
+    "url": "https://itch.io",
     "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "أكبر منصة للألعاب المستقلة Indie وألعاب HTML5 الإبداعية على المتصفح",
+    "descriptionEn": "Premier indie game marketplace with thousands of playable HTML5 & experimental games",
+    "genreTags": ["INDIE", "HTML5", "HORROR", "ADVENTURE"],
+    "iconSymbol": "it"
   },
   {
     "id": "crazygames",
     "name": "CrazyGames",
     "url": "https://www.crazygames.com",
     "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "منصة ألعاب متصفح سريعة لألعاب الأكشن والسباقات والتصويب FPS واللعب الجماعي",
+    "descriptionEn": "Top browser games portal featuring FPS, racing, multiplayer, and WebGL titles",
+    "genreTags": ["ACTION_FIGHTING", "FPS_WAR", "RACING", "MULTIPLAYER", "HTML5"],
+    "iconSymbol": "CG"
+  },
+  {
+    "id": "poki",
+    "name": "Poki",
+    "url": "https://poki.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "بوابة ألعاب مجانية فورية بدون تحميل لجميع الأعمار على الهاتف والكمبيوتر",
+    "descriptionEn": "Instant free browser playground with curated HTML5 action, puzzle, and kids games",
+    "genreTags": ["HTML5", "ARCADE", "PUZZLE", "KIDS"],
+    "iconSymbol": "P"
   },
   {
     "id": "y8",
     "name": "Y8",
     "url": "https://www.y8.com",
     "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "friv",
-    "name": "Friv",
-    "url": "https://www.friv.com",
-    "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "kizi",
-    "name": "Kizi",
-    "url": "https://kizi.com",
-    "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "miniclip",
-    "name": "Miniclip",
-    "url": "https://www.miniclip.com",
-    "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "silvergames",
-    "name": "SilverGames",
-    "url": "https://www.silvergames.com",
-    "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "مكتبة ضخمة لألعاب المتصفح والسباقات والمحاكاة والألعاب الكلاسيكية",
+    "descriptionEn": "Massive browser gaming network with racing, simulation, action, and retro classics",
+    "genreTags": ["RACING", "SIMULATION", "ACTION_FIGHTING", "HTML5"],
+    "iconSymbol": "Y8"
   },
   {
     "id": "gamepix",
     "name": "GamePix",
     "url": "https://www.gamepix.com",
     "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "lagged",
-    "name": "Lagged",
-    "url": "https://lagged.com",
-    "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "gamedistribution",
-    "name": "GameDistribution",
-    "url": "https://gamedistribution.com",
-    "category": "BROWSER",
-    "isCustom": false
-  },
-  {
-    "id": "armorgames",
-    "name": "Armor Games",
-    "url": "https://armorgames.com",
-    "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "ألعاب HTML5 خفيفة وسريعة الاستجابة للألغاز والرياضة والآركيد",
+    "descriptionEn": "Fast mobile-friendly HTML5 arcade, sports, and puzzle games",
+    "genreTags": ["HTML5", "ARCADE", "SPORTS", "PUZZLE"],
+    "iconSymbol": "GP"
   },
   {
     "id": "kongregate",
     "name": "Kongregate",
     "url": "https://www.kongregate.com",
     "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "منصة ألعاب استراتيجية ومغامرات وRPG وألعاب مستقلة",
+    "descriptionEn": "Strategy, idle, adventure, and indie browser games community",
+    "genreTags": ["ADVENTURE", "INDIE", "PUZZLE", "HTML5"],
+    "iconSymbol": "K"
   },
   {
-    "id": "itch_html5",
-    "name": "itch.io",
-    "url": "https://itch.io/games/html5",
+    "id": "armorgames",
+    "name": "Armor Games",
+    "url": "https://armorgames.com",
     "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "موطن ألعاب الدفاع عن القلعة والمغامرات والقتال الكلاسيكية",
+    "descriptionEn": "Classic strategy, tower defense, RPG, and action-adventure web games",
+    "genreTags": ["ADVENTURE", "ACTION_FIGHTING", "INDIE"],
+    "iconSymbol": "AG"
+  },
+  {
+    "id": "newgrounds",
+    "name": "Newgrounds",
+    "url": "https://www.newgrounds.com",
+    "category": "FLASH",
+    "isCustom": false,
+    "descriptionAr": "منصة إبداعية تاريخية لألعاب الفلاش وRuffle والألعاب المستقلة والآركيد",
+    "descriptionEn": "Legendary indie & Flash/Ruffle arcade portal for creators",
+    "genreTags": ["INDIE", "ARCADE", "RETRO", "ACTION_FIGHTING"],
+    "iconSymbol": "NG"
+  },
+  {
+    "id": "miniplay",
+    "name": "Miniplay",
+    "url": "https://www.miniplay.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "آلاف ألعاب المتصفح في التصويب وكرة القدم والسباقات والألعاب الجماعية",
+    "descriptionEn": "Thousands of instant HTML5 multiplayer, football, racing, and action games",
+    "genreTags": ["MULTIPLAYER", "SPORTS", "RACING", "FPS_WAR"],
+    "iconSymbol": "MP"
   },
   {
     "id": "addictinggames",
     "name": "Addicting Games",
     "url": "https://www.addictinggames.com",
     "category": "BROWSER",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "تشكيلة متنوعة من ألعاب الآركيد والتصويب والألغاز السريعة",
+    "descriptionEn": "Classic portal for fast-paced arcade, puzzle, and shooter web games",
+    "genreTags": ["ARCADE", "PUZZLE", "FPS_WAR"],
+    "iconSymbol": "AD"
+  },
+  {
+    "id": "gamejolt",
+    "name": "Game Jolt",
+    "url": "https://gamejolt.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "منصة عالمية لألعاب Indie والرعب والعالم المفتوح وألعاب المطورين المستقلين",
+    "descriptionEn": "Vibrant community platform for indie, horror, open-world, and HTML5 web games",
+    "genreTags": ["INDIE", "HORROR", "OPEN_WORLD", "ADVENTURE"],
+    "iconSymbol": "GJ"
+  },
+  {
+    "id": "lagged",
+    "name": "Lagged",
+    "url": "https://www.lagged.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "ألعاب متصفح خفيفة للرياضة والآركيد والسباقات بدون تحميل",
+    "descriptionEn": "Instant HTML5 sports, racing, and skill arcade games",
+    "genreTags": ["HTML5", "ARCADE", "SPORTS", "RACING"],
+    "iconSymbol": "LG"
+  },
+  {
+    "id": "playhop",
+    "name": "Playhop",
+    "url": "https://www.playhop.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "منصة حديثة لألعاب المتصفح والألغاز والسباقات والمحاكاة",
+    "descriptionEn": "Modern instant-play catalog of simulation, puzzle, racing, and arcade HTML5 games",
+    "genreTags": ["HTML5", "SIMULATION", "PUZZLE", "RACING"],
+    "iconSymbol": "PH"
+  },
+  {
+    "id": "html5games",
+    "name": "HTML5Games",
+    "url": "https://html5games.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "بوابة متخصصة في ألعاب HTML5 الخفيفة والألغاز والأطفال والآركيد",
+    "descriptionEn": "Dedicated hub for cross-device HTML5 casual, kids, puzzle, and arcade games",
+    "genreTags": ["HTML5", "PUZZLE", "KIDS", "ARCADE"],
+    "iconSymbol": "H5"
+  },
+  {
+    "id": "gameflare",
+    "name": "Gameflare",
+    "url": "https://www.gameflare.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "ألعاب 3D وWebGL متقدمة للقتال والسيارات والرعب والتصويب FPS",
+    "descriptionEn": "High-action 3D WebGL browser games for FPS, open-world driving, and horror",
+    "genreTags": ["FPS_WAR", "RACING", "HORROR", "OPEN_WORLD"],
+    "iconSymbol": "GF"
+  },
+  {
+    "id": "friv",
+    "name": "Friv",
+    "url": "https://www.friv.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "مجموعة ألعاب عائلية ممتعة للأطفال والمغامرات والألغاز",
+    "descriptionEn": "Classic grid of fun family, kids, and adventure browser games",
+    "genreTags": ["KIDS", "PUZZLE", "ARCADE"],
+    "iconSymbol": "F"
+  },
+  {
+    "id": "kizi",
+    "name": "Kizi",
+    "url": "https://kizi.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "ألعاب أطفال وسباقات ومغامرات لطيفة في المتصفح",
+    "descriptionEn": "Kid-friendly adventures, racing, and arcade web games",
+    "genreTags": ["KIDS", "ADVENTURE", "RACING"],
+    "iconSymbol": "KZ"
+  },
+  {
+    "id": "miniclip",
+    "name": "Miniclip",
+    "url": "https://www.miniclip.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "أشهر ألعاب الرياضة والبلياردو والألعاب التنافسية الجماعية",
+    "descriptionEn": "Sports, pool, and competitive multiplayer gaming portal",
+    "genreTags": ["SPORTS", "MULTIPLAYER", "ACTION_FIGHTING"],
+    "iconSymbol": "MC"
+  },
+  {
+    "id": "silvergames",
+    "name": "SilverGames",
+    "url": "https://www.silvergames.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "ألعاب محاكاة وتصويب وسباقات متنوعة مباشرة بدون تحميل",
+    "descriptionEn": "Action, simulation, racing, and multiplayer web games",
+    "genreTags": ["SIMULATION", "FPS_WAR", "RACING"],
+    "iconSymbol": "SG"
+  },
+  {
+    "id": "gamedistribution",
+    "name": "GameDistribution",
+    "url": "https://gamedistribution.com",
+    "category": "BROWSER",
+    "isCustom": false,
+    "descriptionAr": "كتالوج واسع من ألعاب HTML5 الاحترافية بمختلف التصنيفات",
+    "descriptionEn": "Broad catalog of HTML5 web games across all genres",
+    "genreTags": ["HTML5", "ARCADE", "SPORTS"],
+    "iconSymbol": "GD"
   },
   {
     "id": "now_gg",
     "name": "now.gg",
     "url": "https://now.gg",
     "category": "ANDROID_ONLINE",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "تشغيل ألعاب الأندرويد السحابية أونلاين مباشرة عبر المتصفح",
+    "descriptionEn": "Cloud Android gaming platform in browser",
+    "genreTags": ["MULTIPLAYER", "OPEN_WORLD", "ACTION_FIGHTING"],
+    "iconSymbol": "NG"
   },
   {
     "id": "geforcenow",
     "name": "GeForce NOW",
     "url": "https://play.geforcenow.com",
     "category": "CLOUD_PC",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "بث ألعاب الكمبيوتر القوية AAA من السحابة مع دعم Gamepad والكيبورد",
+    "descriptionEn": "Cloud PC AAA game streaming with Gamepad and Keyboard/Mouse support",
+    "genreTags": ["OPEN_WORLD", "FPS_WAR", "RACING", "SIMULATION"],
+    "iconSymbol": "GN"
   },
   {
     "id": "xbox_cloud",
     "name": "Xbox Cloud",
     "url": "https://www.xbox.com/play",
     "category": "CLOUD_PC",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "تشغيل ألعاب Xbox عبر السحابة بدعم كامل لوحدات التحكم Gamepad",
+    "descriptionEn": "Xbox Cloud Gaming with full Bluetooth & USB controller support",
+    "genreTags": ["OPEN_WORLD", "SPORTS", "FPS_WAR", "RACING"],
+    "iconSymbol": "XB"
   },
   {
     "id": "boosteroid",
     "name": "Boosteroid",
     "url": "https://boosteroid.com",
     "category": "CLOUD_PC",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "خدمة ألعاب كمبيوتر سحابية لألعاب العالم المفتوح والأكشن",
+    "descriptionEn": "Cloud PC gaming for open-world, FPS, and multiplayer titles",
+    "genreTags": ["OPEN_WORLD", "MULTIPLAYER", "FPS_WAR"],
+    "iconSymbol": "BS"
   },
   {
     "id": "amazon_luna",
     "name": "Amazon Luna",
     "url": "https://luna.amazon.com",
     "category": "CLOUD_PC",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "منصة ألعاب سحابية لألعاب المغامرات والسباقات والعائلة",
+    "descriptionEn": "Cloud gaming service for adventure, racing, and family games",
+    "genreTags": ["ADVENTURE", "RACING", "KIDS"],
+    "iconSymbol": "LN"
   },
   {
     "id": "igi_1",
@@ -141,7 +283,9 @@
     "requiresPcControls": true,
     "descriptionAr": "لعبة الأكشن والتجسس الكلاسيكية IGI 1 مباشرة في المتصفح مع تحكم الكيبورد والماوس",
     "descriptionEn": "Classic tactical stealth FPS IGI 1 playable in browser with PC keyboard & mouse controls",
-    "featuredBadge": "كمبيوتر قديم • PC"
+    "featuredBadge": "كمبيوتر قديم • FPS",
+    "genreTags": ["FPS_WAR", "ACTION_FIGHTING", "RETRO"],
+    "iconSymbol": "IG"
   },
   {
     "id": "easy_games",
@@ -152,7 +296,9 @@
     "requiresPcControls": true,
     "descriptionAr": "مجموعة ألعاب كمبيوتر قديمة وكلاسيكية سريعة التشغيل بدون تحميل",
     "descriptionEn": "Classic PC & retro browser games ready to play instantly",
-    "featuredBadge": "كمبيوتر قديم"
+    "featuredBadge": "كمبيوتر قديم",
+    "genreTags": ["RETRO", "ARCADE", "ACTION_FIGHTING"],
+    "iconSymbol": "EG"
   },
   {
     "id": "play_games",
@@ -163,7 +309,9 @@
     "requiresPcControls": true,
     "descriptionAr": "بوابة ألعاب الكمبيوتر الكلاسيكية والريترو والآركيد عبر المتصفح",
     "descriptionEn": "Classic PC, arcade, and retro web games portal",
-    "featuredBadge": "كمبيوتر قديم"
+    "featuredBadge": "كمبيوتر قديم",
+    "genreTags": ["RETRO", "ARCADE", "RACING"],
+    "iconSymbol": "PG"
   },
   {
     "id": "dos_zone",
@@ -171,7 +319,11 @@
     "url": "https://dos.zone",
     "category": "CLASSIC_PC",
     "isCustom": false,
-    "requiresPcControls": true
+    "requiresPcControls": true,
+    "descriptionAr": "تشغيل ألعاب DOS الكلاسيكية القديمة مباشرة مع الكيبورد ويد التحكم",
+    "descriptionEn": "Play classic MS-DOS PC games online with keyboard & gamepad support",
+    "genreTags": ["RETRO", "FPS_WAR", "ADVENTURE"],
+    "iconSymbol": "DZ"
   },
   {
     "id": "playclassic",
@@ -179,7 +331,11 @@
     "url": "https://playclassic.games",
     "category": "CLASSIC_PC",
     "isCustom": false,
-    "requiresPcControls": true
+    "requiresPcControls": true,
+    "descriptionAr": "ألعاب DOS وAmiga وكلاسيكيات الكمبيوتر بدون تنزيل",
+    "descriptionEn": "Classic DOS, Amiga, and retro PC browser emulator games",
+    "genreTags": ["RETRO", "ADVENTURE", "SIMULATION"],
+    "iconSymbol": "PC"
   },
   {
     "id": "classicreload",
@@ -187,7 +343,11 @@
     "url": "https://classicreload.com",
     "category": "CLASSIC_PC",
     "isCustom": false,
-    "requiresPcControls": true
+    "requiresPcControls": true,
+    "descriptionAr": "مكتبة ضخمة لألعاب الكمبيوتر القديمة والآركيد",
+    "descriptionEn": "Thousands of classic PC, DOS, and arcade titles in browser",
+    "genreTags": ["RETRO", "ARCADE", "SIMULATION"],
+    "iconSymbol": "CR"
   },
   {
     "id": "archive_msdos",
@@ -195,14 +355,22 @@
     "url": "https://archive.org/details/softwarelibrary_msdos_games",
     "category": "CLASSIC_PC",
     "isCustom": false,
-    "requiresPcControls": true
+    "requiresPcControls": true,
+    "descriptionAr": "الأرشيف العالمي المفتوح لألعاب MS-DOS التاريخية",
+    "descriptionEn": "Internet Archive MS-DOS historical PC game library",
+    "genreTags": ["RETRO", "ADVENTURE", "PUZZLE"],
+    "iconSymbol": "IA"
   },
   {
     "id": "retrogames_cz",
     "name": "RetroGames.cz",
     "url": "https://www.retrogames.cz",
     "category": "CLASSIC_PC",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "موسوعة ألعاب الريترو والكونسول والكمبيوتر الكلاسيكي",
+    "descriptionEn": "Classic retro console and PC browser games",
+    "genreTags": ["RETRO", "ARCADE", "ACTION_FIGHTING"],
+    "iconSymbol": "RG"
   },
   {
     "id": "dosgames",
@@ -210,20 +378,21 @@
     "url": "https://www.dosgames.com",
     "category": "CLASSIC_PC",
     "isCustom": false,
-    "requiresPcControls": true
-  },
-  {
-    "id": "newgrounds",
-    "name": "Newgrounds",
-    "url": "https://www.newgrounds.com",
-    "category": "FLASH",
-    "isCustom": false
+    "requiresPcControls": true,
+    "descriptionAr": "بوابة ألعاب DOS المجانية والرياضة والقتال الكلاسيكي",
+    "descriptionEn": "Free classic DOS action, racing, and puzzle games",
+    "genreTags": ["RETRO", "ACTION_FIGHTING", "RACING"],
+    "iconSymbol": "DG"
   },
   {
     "id": "archive_flash",
     "name": "Internet Archive Flash",
     "url": "https://archive.org/details/softwarelibrary_flash",
     "category": "FLASH",
-    "isCustom": false
+    "isCustom": false,
+    "descriptionAr": "أرشيف ألعاب الفلاش الكلاسيكية عبر محاكي المتصفح",
+    "descriptionEn": "Historical Flash browser games preserved online",
+    "genreTags": ["RETRO", "ARCADE", "INDIE"],
+    "iconSymbol": "AF"
   }
 ]

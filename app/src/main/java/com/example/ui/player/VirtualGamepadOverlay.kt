@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,23 +19,33 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -53,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,8 +78,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ButtonShape
 import com.example.data.model.ControlMode
 import com.example.data.model.GameControlLayout
+import com.example.data.model.LayoutPreset
 import com.example.data.model.TouchControlConfig
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
@@ -107,6 +121,12 @@ val availableKeyRemapOptions = listOf(
     KeyRemapOption("Mouse Right (تصويب)", KeyEvent.KEYCODE_BUTTON_L1, "MOUSE_RIGHT", "MouseRight")
 )
 
+private fun shapeForConfig(shape: ButtonShape): Shape = when (shape) {
+    ButtonShape.CIRCLE -> CircleShape
+    ButtonShape.ROUNDED_SQUARE -> RoundedCornerShape(14.dp)
+    ButtonShape.PILL -> RoundedCornerShape(24.dp)
+}
+
 @Composable
 fun VirtualGamepadOverlay(
     layout: GameControlLayout,
@@ -114,6 +134,7 @@ fun VirtualGamepadOverlay(
     hapticEnabled: Boolean,
     isArabic: Boolean,
     onUpdateLayout: (GameControlLayout) -> Unit,
+    onSelectPreset: (LayoutPreset) -> Unit = {},
     onSaveLayout: (GameControlLayout) -> Unit,
     onResetLayout: () -> Unit,
     onExitEditMode: () -> Unit,
@@ -159,7 +180,7 @@ fun VirtualGamepadOverlay(
                     screenW < 580.dp -> 50.dp
                     else -> 54.dp
                 }
-                (base * layout.globalScale).coerceIn(48.dp, 72.dp)
+                (base * layout.globalScale).coerceIn(48.dp, 76.dp)
             }
 
             if (layout.mode == ControlMode.PC) {
@@ -173,6 +194,7 @@ fun VirtualGamepadOverlay(
                     selectedButtonId = selectedButtonId,
                     onSelectButton = { selectedButtonId = it },
                     onDragButton = { id, dxPx, dyPx ->
+                        if (layout.isLayoutLocked) return@PcControlsLayer
                         val dxDp = with(density) { dxPx.toDp().value }
                         val dyDp = with(density) { dyPx.toDp().value }
                         updateButton(id) { it.copy(offsetX = it.offsetX + dxDp, offsetY = it.offsetY + dyDp) }
@@ -182,7 +204,9 @@ fun VirtualGamepadOverlay(
                         if (down) triggerHaptic()
                         onDispatchKey(code, k, c, down)
                     },
-                    onMouseLookDelta = onMouseLookDelta
+                    onMouseLookDelta = { dx, dy ->
+                        onMouseLookDelta(dx * layout.aimSensitivity, dy * layout.aimSensitivity)
+                    }
                 )
             } else {
                 ConsoleControlsLayer(
@@ -195,6 +219,7 @@ fun VirtualGamepadOverlay(
                     selectedButtonId = selectedButtonId,
                     onSelectButton = { selectedButtonId = it },
                     onDragButton = { id, dxPx, dyPx ->
+                        if (layout.isLayoutLocked) return@ConsoleControlsLayer
                         val dxDp = with(density) { dxPx.toDp().value }
                         val dyDp = with(density) { dyPx.toDp().value }
                         updateButton(id) { it.copy(offsetX = it.offsetX + dxDp, offsetY = it.offsetY + dyDp) }
@@ -207,25 +232,17 @@ fun VirtualGamepadOverlay(
                 )
             }
 
-            // Layout Editor Bar
+            // Rich In-Game Control Layout Editor Bar
             if (isEditMode) {
                 val selectedBtn = layout.buttons.firstOrNull { it.id == selectedButtonId }
                 ControlLayoutEditorBar(
                     isArabic = isArabic,
                     layout = layout,
                     selectedButton = selectedBtn,
-                    onGlobalScaleChange = { onUpdateLayout(layout.copy(globalScale = it)) },
-                    onGlobalAlphaChange = { onUpdateLayout(layout.copy(globalAlpha = it)) },
-                    onRemapButton = { opt ->
-                        selectedBtn?.let { sb ->
-                            updateButton(sb.id) {
-                                it.copy(
-                                    androidKeyCode = opt.androidKeyCode,
-                                    jsKey = opt.jsKey,
-                                    jsCode = opt.jsCode
-                                )
-                            }
-                        }
+                    onSelectPreset = onSelectPreset,
+                    onUpdateLayout = onUpdateLayout,
+                    onUpdateSelectedButton = { transform ->
+                        selectedBtn?.let { sb -> updateButton(sb.id, transform) }
                     },
                     onReset = onResetLayout,
                     onSaveDone = {
@@ -234,7 +251,7 @@ fun VirtualGamepadOverlay(
                     },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 64.dp, start = 12.dp, end = 12.dp)
+                        .padding(top = 60.dp, start = 10.dp, end = 10.dp)
                 )
             }
         }
@@ -255,18 +272,16 @@ private fun ConsoleControlsLayer(
     onFireButton: (TouchControlConfig, Boolean) -> Unit,
     onDispatchKey: (Int, String, String, Boolean) -> Unit
 ) {
-    // Cluster step guarantees >= 16dp edge-to-edge clearance between diagonal/opposite buttons
-    val step = btnSize + 4.dp // diagonal center distance = step * 1.414; for 48dp btn -> 52 * 1.414 = 73.5dp - 48 = 25.5dp gap!
+    val extraSpacing = (4.dp * layout.buttonSpacing).coerceIn(2.dp, 22.dp)
+    val step = btnSize + extraSpacing
     val clusterExtent = step * 2 + btnSize
     val sideMargin = 14.dp
     val bottomMargin = if (isLandscape) 14.dp else 18.dp
 
-    // Anchor Y positions carefully to guarantee >= 16dp clearance everywhere
     val clusterTopY = screenH - bottomMargin - clusterExtent
     val shoulderY = if (isLandscape || screenW >= 540.dp) {
         clusterTopY - 48.dp - 20.dp
     } else {
-        // Portrait: L/R top -> 16dp gap -> SELECT/START -> 16dp gap -> D-Pad/ABXY
         clusterTopY - 48.dp - 16.dp - 48.dp - 16.dp
     }
     val selectStartY = if (isLandscape || screenW >= 540.dp) {
@@ -289,72 +304,80 @@ private fun ConsoleControlsLayer(
 
     Box(modifier = Modifier.fillMaxSize()) {
         // L & R Shoulder Buttons
-        PlacedPillButton(
-            config = btnL,
-            baseX = sideMargin,
-            baseY = shoulderY,
-            width = 76.dp,
-            height = 48.dp,
-            alpha = alpha,
-            accentColor = PrimaryPurple,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnL.id,
-            onSelect = { onSelectButton(btnL.id) },
-            onDrag = { dx, dy -> onDragButton(btnL.id, dx, dy) },
-            onPressChange = { onFireButton(btnL, it) }
-        )
+        if (btnL.visible || isEditMode) {
+            PlacedPillButton(
+                config = btnL,
+                baseX = sideMargin,
+                baseY = shoulderY,
+                width = 76.dp,
+                height = 48.dp,
+                alpha = if (btnL.visible) alpha else alpha * 0.35f,
+                accentColor = btnL.colorHex?.let { Color(it) } ?: PrimaryPurple,
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnL.id,
+                onSelect = { onSelectButton(btnL.id) },
+                onDrag = { dx, dy -> onDragButton(btnL.id, dx, dy) },
+                onPressChange = { onFireButton(btnL, it) }
+            )
+        }
 
-        PlacedPillButton(
-            config = btnR,
-            baseX = screenW - sideMargin - 76.dp,
-            baseY = shoulderY,
-            width = 76.dp,
-            height = 48.dp,
-            alpha = alpha,
-            accentColor = PrimaryPurple,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnR.id,
-            onSelect = { onSelectButton(btnR.id.toString()) },
-            onDrag = { dx, dy -> onDragButton(btnR.id, dx, dy) },
-            onPressChange = { onFireButton(btnR, it) }
-        )
+        if (btnR.visible || isEditMode) {
+            PlacedPillButton(
+                config = btnR,
+                baseX = screenW - sideMargin - 76.dp,
+                baseY = shoulderY,
+                width = 76.dp,
+                height = 48.dp,
+                alpha = if (btnR.visible) alpha else alpha * 0.35f,
+                accentColor = btnR.colorHex?.let { Color(it) } ?: PrimaryPurple,
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnR.id,
+                onSelect = { onSelectButton(btnR.id) },
+                onDrag = { dx, dy -> onDragButton(btnR.id, dx, dy) },
+                onPressChange = { onFireButton(btnR, it) }
+            )
+        }
 
-        // SELECT & START Buttons (16dp apart in center)
+        // SELECT & START Buttons
         val centerBtnW = 72.dp
         val selectX = screenW / 2f - centerBtnW - 8.dp
         val startX = screenW / 2f + 8.dp
 
-        PlacedPillButton(
-            config = btnSelect,
-            baseX = selectX,
-            baseY = selectStartY,
-            width = centerBtnW,
-            height = 48.dp,
-            alpha = alpha,
-            accentColor = CosmicCard,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnSelect.id,
-            onSelect = { onSelectButton(btnSelect.id) },
-            onDrag = { dx, dy -> onDragButton(btnSelect.id, dx, dy) },
-            onPressChange = { onFireButton(btnSelect, it) }
-        )
+        if (btnSelect.visible || isEditMode) {
+            PlacedPillButton(
+                config = btnSelect,
+                baseX = selectX,
+                baseY = selectStartY,
+                width = centerBtnW,
+                height = 48.dp,
+                alpha = if (btnSelect.visible) alpha else alpha * 0.35f,
+                accentColor = btnSelect.colorHex?.let { Color(it) } ?: CosmicCard,
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnSelect.id,
+                onSelect = { onSelectButton(btnSelect.id) },
+                onDrag = { dx, dy -> onDragButton(btnSelect.id, dx, dy) },
+                onPressChange = { onFireButton(btnSelect, it) }
+            )
+        }
 
-        PlacedPillButton(
-            config = btnStart,
-            baseX = startX,
-            baseY = selectStartY,
-            width = centerBtnW,
-            height = 48.dp,
-            alpha = alpha,
-            accentColor = CosmicCard,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnStart.id,
-            onSelect = { onSelectButton(btnStart.id) },
-            onDrag = { dx, dy -> onDragButton(btnStart.id, dx, dy) },
-            onPressChange = { onFireButton(btnStart, it) }
-        )
+        if (btnStart.visible || isEditMode) {
+            PlacedPillButton(
+                config = btnStart,
+                baseX = startX,
+                baseY = selectStartY,
+                width = centerBtnW,
+                height = 48.dp,
+                alpha = if (btnStart.visible) alpha else alpha * 0.35f,
+                accentColor = btnStart.colorHex?.let { Color(it) } ?: CosmicCard,
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnStart.id,
+                onSelect = { onSelectButton(btnStart.id) },
+                onDrag = { dx, dy -> onDragButton(btnStart.id, dx, dy) },
+                onPressChange = { onFireButton(btnStart, it) }
+            )
+        }
 
-        // Left D-Pad Diamond (Symmetrical)
+        // Left D-Pad Diamond
         val dpadLeftX = sideMargin
         DPadCell(
             icon = Icons.Default.KeyboardArrowUp,
@@ -397,64 +420,81 @@ private fun ConsoleControlsLayer(
             onPressChange = { onDispatchKey(KeyEvent.KEYCODE_DPAD_DOWN, "ArrowDown", "ArrowDown", it) }
         )
 
-        // Right ABXY Diamond (Symmetrical mirror of D-Pad!)
+        // Right ABXY Diamond
         val abxyLeftX = screenW - sideMargin - clusterExtent
-        PlacedCircleActionButton(
-            config = btnY,
-            baseX = abxyLeftX + step,
-            baseY = clusterTopY,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentGold,
-            textColor = CosmicBackground,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnY.id,
-            onSelect = { onSelectButton(btnY.id) },
-            onDrag = { dx, dy -> onDragButton(btnY.id, dx, dy) },
-            onPressChange = { onFireButton(btnY, it) }
-        )
-        PlacedCircleActionButton(
-            config = btnX,
-            baseX = abxyLeftX,
-            baseY = clusterTopY + step,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentCyan,
-            textColor = CosmicBackground,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnX.id,
-            onSelect = { onSelectButton(btnX.id) },
-            onDrag = { dx, dy -> onDragButton(btnX.id, dx, dy) },
-            onPressChange = { onFireButton(btnX, it) }
-        )
-        PlacedCircleActionButton(
-            config = btnB,
-            baseX = abxyLeftX + step * 2,
-            baseY = clusterTopY + step,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentPink,
-            textColor = Color.White,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnB.id,
-            onSelect = { onSelectButton(btnB.id) },
-            onDrag = { dx, dy -> onDragButton(btnB.id, dx, dy) },
-            onPressChange = { onFireButton(btnB, it) }
-        )
-        PlacedCircleActionButton(
-            config = btnA,
-            baseX = abxyLeftX + step,
-            baseY = clusterTopY + step * 2,
-            size = btnSize,
-            alpha = alpha,
-            color = PrimaryPurple,
-            textColor = Color.White,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnA.id,
-            onSelect = { onSelectButton(btnA.id) },
-            onDrag = { dx, dy -> onDragButton(btnA.id, dx, dy) },
-            onPressChange = { onFireButton(btnA, it) }
-        )
+        val shapeY = btnY.shape ?: layout.defaultShape
+        val shapeX = btnX.shape ?: layout.defaultShape
+        val shapeB = btnB.shape ?: layout.defaultShape
+        val shapeA = btnA.shape ?: layout.defaultShape
+
+        if (btnY.visible || isEditMode) {
+            PlacedActionButton(
+                config = btnY,
+                baseX = abxyLeftX + step,
+                baseY = clusterTopY,
+                size = btnSize,
+                alpha = if (btnY.visible) alpha else alpha * 0.35f,
+                color = btnY.colorHex?.let { Color(it) } ?: AccentGold,
+                textColor = CosmicBackground,
+                shape = shapeForConfig(shapeY),
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnY.id,
+                onSelect = { onSelectButton(btnY.id) },
+                onDrag = { dx, dy -> onDragButton(btnY.id, dx, dy) },
+                onPressChange = { onFireButton(btnY, it) }
+            )
+        }
+        if (btnX.visible || isEditMode) {
+            PlacedActionButton(
+                config = btnX,
+                baseX = abxyLeftX,
+                baseY = clusterTopY + step,
+                size = btnSize,
+                alpha = if (btnX.visible) alpha else alpha * 0.35f,
+                color = btnX.colorHex?.let { Color(it) } ?: AccentCyan,
+                textColor = CosmicBackground,
+                shape = shapeForConfig(shapeX),
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnX.id,
+                onSelect = { onSelectButton(btnX.id) },
+                onDrag = { dx, dy -> onDragButton(btnX.id, dx, dy) },
+                onPressChange = { onFireButton(btnX, it) }
+            )
+        }
+        if (btnB.visible || isEditMode) {
+            PlacedActionButton(
+                config = btnB,
+                baseX = abxyLeftX + step * 2,
+                baseY = clusterTopY + step,
+                size = btnSize,
+                alpha = if (btnB.visible) alpha else alpha * 0.35f,
+                color = btnB.colorHex?.let { Color(it) } ?: AccentPink,
+                textColor = Color.White,
+                shape = shapeForConfig(shapeB),
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnB.id,
+                onSelect = { onSelectButton(btnB.id) },
+                onDrag = { dx, dy -> onDragButton(btnB.id, dx, dy) },
+                onPressChange = { onFireButton(btnB, it) }
+            )
+        }
+        if (btnA.visible || isEditMode) {
+            PlacedActionButton(
+                config = btnA,
+                baseX = abxyLeftX + step,
+                baseY = clusterTopY + step * 2,
+                size = btnSize,
+                alpha = if (btnA.visible) alpha else alpha * 0.35f,
+                color = btnA.colorHex?.let { Color(it) } ?: PrimaryPurple,
+                textColor = Color.White,
+                shape = shapeForConfig(shapeA),
+                isEditMode = isEditMode,
+                isSelected = selectedButtonId == btnA.id,
+                onSelect = { onSelectButton(btnA.id) },
+                onDrag = { dx, dy -> onDragButton(btnA.id, dx, dy) },
+                onPressChange = { onFireButton(btnA, it) }
+            )
+        }
     }
 }
 
@@ -483,27 +523,28 @@ private fun PcControlsLayer(
     val btnSwitch = btnMap["pc_switch"] ?: TouchControlConfig("pc_switch", "سلاح", KeyEvent.KEYCODE_1, "1", "Digit1")
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Right half camera look touchpad (for FPS / PC games like IGI 1)
+        // Right half camera look touchpad
         if (!isEditMode) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxWidth(0.5f)
                     .fillMaxHeight(0.75f)
-                    .pointerInput(Unit) {
+                    .pointerInput(layout.aimSensitivity) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            onMouseLookDelta(dragAmount.x * 1.35f, dragAmount.y * 1.35f)
+                            onMouseLookDelta(dragAmount.x * 1.25f, dragAmount.y * 1.25f)
                         }
                     }
             )
         }
 
-        // Left Analog Joystick for WASD movement
-        val stickSize = if (isLandscape) 128.dp else 118.dp
+        // Left Analog Joystick for WASD movement (scalable with layout.joystickScale & moveSensitivity)
+        val stickSize = ((if (isLandscape) 126.dp else 116.dp) * layout.joystickScale).coerceIn(88.dp, 168.dp)
         VirtualWasdJoystick(
             size = stickSize,
             alpha = alpha,
+            sensitivity = layout.moveSensitivity,
             onUpdateKeys = { w, a, s, d ->
                 onDispatchKey(KeyEvent.KEYCODE_W, "w", "KeyW", w)
                 onDispatchKey(KeyEvent.KEYCODE_A, "a", "KeyA", a)
@@ -515,106 +556,39 @@ private fun PcControlsLayer(
                 .padding(start = 20.dp, bottom = 24.dp)
         )
 
-        // ESC / TAB top-left & top-right quick PC buttons
         val rightEdge = screenW - 16.dp
         val bottomY = screenH - 20.dp - btnSize
-        val step = btnSize + 16.dp // Guaranteed >= 16dp separation!
+        val step = btnSize + (14.dp * layout.buttonSpacing).coerceIn(10.dp, 26.dp)
 
-        // Fire (bottom-right)
-        PlacedCircleActionButton(
-            config = btnFire,
-            baseX = rightEdge - btnSize,
-            baseY = bottomY,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentPink,
-            textColor = Color.White,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnFire.id,
-            onSelect = { onSelectButton(btnFire.id) },
-            onDrag = { dx, dy -> onDragButton(btnFire.id, dx, dy) },
-            onPressChange = { onFireButton(btnFire, it) }
+        data class PcSlot(val cfg: TouchControlConfig, val bx: Dp, val by: Dp, val col: Color, val tc: Color)
+        val slots = listOf(
+            PcSlot(btnFire, rightEdge - btnSize, bottomY, AccentPink, Color.White),
+            PcSlot(btnJump, rightEdge - btnSize - step, bottomY, AccentCyan, CosmicBackground),
+            PcSlot(btnAim, rightEdge - btnSize, bottomY - step, AccentGold, CosmicBackground),
+            PcSlot(btnReload, rightEdge - btnSize - step, bottomY - step, PrimaryPurple, Color.White),
+            PcSlot(btnCrouch, rightEdge - btnSize - step * 2, bottomY, AccentOrange, CosmicBackground),
+            PcSlot(btnSwitch, rightEdge - btnSize - step * 2, bottomY - step, AccentGreen, CosmicBackground)
         )
 
-        // Jump (left of Fire)
-        PlacedCircleActionButton(
-            config = btnJump,
-            baseX = rightEdge - btnSize - step,
-            baseY = bottomY,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentCyan,
-            textColor = CosmicBackground,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnJump.id,
-            onSelect = { onSelectButton(btnJump.id) },
-            onDrag = { dx, dy -> onDragButton(btnJump.id, dx, dy) },
-            onPressChange = { onFireButton(btnJump, it) }
-        )
-
-        // Aim (above Fire)
-        PlacedCircleActionButton(
-            config = btnAim,
-            baseX = rightEdge - btnSize,
-            baseY = bottomY - step,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentGold,
-            textColor = CosmicBackground,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnAim.id,
-            onSelect = { onSelectButton(btnAim.id) },
-            onDrag = { dx, dy -> onDragButton(btnAim.id, dx, dy) },
-            onPressChange = { onFireButton(btnAim, it) }
-        )
-
-        // Reload (above Jump)
-        PlacedCircleActionButton(
-            config = btnReload,
-            baseX = rightEdge - btnSize - step,
-            baseY = bottomY - step,
-            size = btnSize,
-            alpha = alpha,
-            color = PrimaryPurple,
-            textColor = Color.White,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnReload.id,
-            onSelect = { onSelectButton(btnReload.id) },
-            onDrag = { dx, dy -> onDragButton(btnReload.id, dx, dy) },
-            onPressChange = { onFireButton(btnReload, it) }
-        )
-
-        // Crouch (left of Jump)
-        PlacedCircleActionButton(
-            config = btnCrouch,
-            baseX = rightEdge - btnSize - step * 2,
-            baseY = bottomY,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentOrange,
-            textColor = CosmicBackground,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnCrouch.id,
-            onSelect = { onSelectButton(btnCrouch.id) },
-            onDrag = { dx, dy -> onDragButton(btnCrouch.id, dx, dy) },
-            onPressChange = { onFireButton(btnCrouch, it) }
-        )
-
-        // Switch Weapon (above Crouch)
-        PlacedCircleActionButton(
-            config = btnSwitch,
-            baseX = rightEdge - btnSize - step * 2,
-            baseY = bottomY - step,
-            size = btnSize,
-            alpha = alpha,
-            color = AccentGreen,
-            textColor = CosmicBackground,
-            isEditMode = isEditMode,
-            isSelected = selectedButtonId == btnSwitch.id,
-            onSelect = { onSelectButton(btnSwitch.id) },
-            onDrag = { dx, dy -> onDragButton(btnSwitch.id, dx, dy) },
-            onPressChange = { onFireButton(btnSwitch, it) }
-        )
+        slots.forEach { slot ->
+            if (slot.cfg.visible || isEditMode) {
+                PlacedActionButton(
+                    config = slot.cfg,
+                    baseX = slot.bx,
+                    baseY = slot.by,
+                    size = (btnSize * slot.cfg.scale).coerceIn(48.dp, 80.dp),
+                    alpha = if (slot.cfg.visible) alpha else alpha * 0.35f,
+                    color = slot.cfg.colorHex?.let { Color(it) } ?: slot.col,
+                    textColor = slot.tc,
+                    shape = shapeForConfig(slot.cfg.shape ?: layout.defaultShape),
+                    isEditMode = isEditMode,
+                    isSelected = selectedButtonId == slot.cfg.id,
+                    onSelect = { onSelectButton(slot.cfg.id) },
+                    onDrag = { dx, dy -> onDragButton(slot.cfg.id, dx, dy) },
+                    onPressChange = { onFireButton(slot.cfg, it) }
+                )
+            }
+        }
     }
 }
 
@@ -622,6 +596,7 @@ private fun PcControlsLayer(
 private fun VirtualWasdJoystick(
     size: Dp,
     alpha: Float,
+    sensitivity: Float,
     onUpdateKeys: (w: Boolean, a: Boolean, s: Boolean, d: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -633,7 +608,7 @@ private fun VirtualWasdJoystick(
     var activeState by remember { mutableStateOf(listOf(false, false, false, false)) }
 
     fun emitDirection(x: Float, y: Float) {
-        val threshold = maxThumbTravel * 0.35f
+        val threshold = (maxThumbTravel * 0.38f / sensitivity.coerceIn(0.6f, 2f)).coerceIn(8f, maxThumbTravel * 0.7f)
         val w = y < -threshold
         val s = y > threshold
         val a = x < -threshold
@@ -652,7 +627,7 @@ private fun VirtualWasdJoystick(
             .clip(CircleShape)
             .background(CosmicBackground.copy(alpha = 0.55f))
             .border(2.dp, AccentCyan.copy(alpha = 0.65f), CircleShape)
-            .pointerInput(Unit) {
+            .pointerInput(sensitivity) {
                 detectDragGestures(
                     onDragEnd = {
                         knobX = 0f
@@ -742,7 +717,7 @@ private fun DPadCell(
 }
 
 @Composable
-private fun PlacedCircleActionButton(
+private fun PlacedActionButton(
     config: TouchControlConfig,
     baseX: Dp,
     baseY: Dp,
@@ -750,6 +725,7 @@ private fun PlacedCircleActionButton(
     alpha: Float,
     color: Color,
     textColor: Color,
+    shape: Shape,
     isEditMode: Boolean,
     isSelected: Boolean,
     onSelect: () -> Unit,
@@ -762,12 +738,12 @@ private fun PlacedCircleActionButton(
             .offset(x = baseX + config.offsetX.dp, y = baseY + config.offsetY.dp)
             .size(size)
             .alpha(alpha)
-            .clip(CircleShape)
+            .clip(shape)
             .background(if (pressed) color else color.copy(alpha = 0.88f))
             .border(
                 width = if (isSelected) 2.5.dp else 1.5.dp,
                 color = if (isSelected) Color.White else Color.White.copy(alpha = 0.45f),
-                shape = CircleShape
+                shape = shape
             )
             .pointerInput(isEditMode, config.id) {
                 if (isEditMode) {
@@ -867,14 +843,15 @@ private fun ControlLayoutEditorBar(
     isArabic: Boolean,
     layout: GameControlLayout,
     selectedButton: TouchControlConfig?,
-    onGlobalScaleChange: (Float) -> Unit,
-    onGlobalAlphaChange: (Float) -> Unit,
-    onRemapButton: (KeyRemapOption) -> Unit,
+    onSelectPreset: (LayoutPreset) -> Unit,
+    onUpdateLayout: (GameControlLayout) -> Unit,
+    onUpdateSelectedButton: ((TouchControlConfig) -> TouchControlConfig) -> Unit,
     onReset: () -> Unit,
     onSaveDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var remapMenuOpen by remember { mutableStateOf(false) }
+    val colorOptions = listOf(0xFF7C5CFF, 0xFF22D3EE, 0xFFFF5C8A, 0xFFFFC53D, 0xFF34D399, 0xFFFF8C42)
 
     Surface(
         modifier = modifier
@@ -885,7 +862,10 @@ private fun ControlLayoutEditorBar(
         shadowElevation = 8.dp
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .padding(12.dp)
+                .heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -899,12 +879,27 @@ private fun ControlLayoutEditorBar(
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
                     Text(
-                        text = if (isArabic) "محرر التخطيط (اسحب أي زر)" else "Layout Editor (Drag buttons)",
+                        text = if (layout.isLayoutLocked) {
+                            if (isArabic) "التخطيط مقفل" else "Layout Locked"
+                        } else {
+                            if (isArabic) "محرر التحكم (اسحب أي زر)" else "Control Editor (Drag buttons)"
+                        },
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onUpdateLayout(layout.copy(isLayoutLocked = !layout.isLayoutLocked)) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (layout.isLayoutLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = "Lock Layout",
+                            tint = if (layout.isLayoutLocked) AccentGold else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     TextButton(onClick = onReset) {
                         Icon(Icons.Default.RestartAlt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(2.dp))
@@ -918,37 +913,119 @@ private fun ControlLayoutEditorBar(
                 }
             }
 
+            // 6 Presets strip
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LayoutPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = layout.preset == preset,
+                        onClick = { onSelectPreset(preset) },
+                        label = {
+                            Text(
+                                text = if (isArabic) preset.arabicLabel else preset.englishLabel,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryPurple,
+                            selectedLabelColor = Color.White,
+                            containerColor = CosmicCard
+                        )
+                    )
+                }
+            }
+
+            // Size & Alpha Sliders
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (isArabic) "الحجم" else "Size",
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.width(44.dp)
-                )
+                Text(if (isArabic) "حجم" else "Size", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(38.dp))
                 Slider(
                     value = layout.globalScale,
-                    onValueChange = onGlobalScaleChange,
-                    valueRange = 0.85f..1.35f,
+                    onValueChange = { onUpdateLayout(layout.copy(globalScale = it)) },
+                    valueRange = 0.85f..1.40f,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(thumbColor = AccentCyan, activeTrackColor = PrimaryPurple)
                 )
-                Text(
-                    text = if (isArabic) "شفافية" else "Alpha",
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.width(44.dp)
-                )
+                Text(if (isArabic) "شفافية" else "Alpha", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp))
                 Slider(
                     value = layout.globalAlpha,
-                    onValueChange = onGlobalAlphaChange,
-                    valueRange = 0.35f..1.0f,
+                    onValueChange = { onUpdateLayout(layout.copy(globalAlpha = it)) },
+                    valueRange = 0.30f..1.0f,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(thumbColor = AccentGold, activeTrackColor = PrimaryPurple)
                 )
+            }
+
+            // Spacing & Joystick Size Sliders
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(if (isArabic) "تباعد" else "Gap", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(38.dp))
+                Slider(
+                    value = layout.buttonSpacing,
+                    onValueChange = { onUpdateLayout(layout.copy(buttonSpacing = it)) },
+                    valueRange = 0.6f..2.2f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = AccentGreen, activeTrackColor = PrimaryPurple)
+                )
+                Text(if (isArabic) "العصا" else "Stick", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp))
+                Slider(
+                    value = layout.joystickScale,
+                    onValueChange = { onUpdateLayout(layout.copy(joystickScale = it)) },
+                    valueRange = 0.75f..1.45f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = AccentPink, activeTrackColor = PrimaryPurple)
+                )
+            }
+
+            // Sensitivity Sliders & Default Shape
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(if (isArabic) "حركة" else "Move", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(38.dp))
+                Slider(
+                    value = layout.moveSensitivity,
+                    onValueChange = { onUpdateLayout(layout.copy(moveSensitivity = it)) },
+                    valueRange = 0.5f..2.2f,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(if (isArabic) "تصويب" else "Aim", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp))
+                Slider(
+                    value = layout.aimSensitivity,
+                    onValueChange = { onUpdateLayout(layout.copy(aimSensitivity = it)) },
+                    valueRange = 0.5f..2.5f,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (isArabic) "الشكل:" else "Shape:", color = AccentCyan, style = MaterialTheme.typography.labelSmall)
+                ButtonShape.entries.forEach { sh ->
+                    FilterChip(
+                        selected = (selectedButton?.shape ?: layout.defaultShape) == sh,
+                        onClick = {
+                            if (selectedButton != null) {
+                                onUpdateSelectedButton { it.copy(shape = sh) }
+                            } else {
+                                onUpdateLayout(layout.copy(defaultShape = sh))
+                            }
+                        },
+                        label = { Text(if (isArabic) sh.arabicLabel else sh.englishLabel, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
             }
 
             if (selectedButton != null) {
@@ -958,30 +1035,61 @@ private fun ControlLayoutEditorBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isArabic) {
-                            "الزر: ${selectedButton.label} ← (${selectedButton.jsCode})"
-                        } else {
-                            "Button: ${selectedButton.label} -> (${selectedButton.jsCode})"
-                        },
+                        text = "${selectedButton.label} ← (${selectedButton.jsCode})",
                         color = AccentGold,
                         style = MaterialTheme.typography.labelMedium
                     )
-                    Box {
-                        TextButton(onClick = { remapMenuOpen = true }) {
-                            Text(if (isArabic) "تغيير المفتاح" else "Remap Key", color = AccentCyan)
-                        }
-                        DropdownMenu(
-                            expanded = remapMenuOpen,
-                            onDismissRequest = { remapMenuOpen = false }
-                        ) {
-                            availableKeyRemapOptions.forEach { opt ->
-                                DropdownMenuItem(
-                                    text = { Text(opt.label) },
-                                    onClick = {
-                                        remapMenuOpen = false
-                                        onRemapButton(opt)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        colorOptions.forEach { hex ->
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .border(
+                                        width = if (selectedButton.colorHex == hex) 2.dp else 0.dp,
+                                        color = Color.White,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        onUpdateSelectedButton { it.copy(colorHex = hex) }
                                     }
-                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = { onUpdateSelectedButton { it.copy(visible = !it.visible) } },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (selectedButton.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = "Toggle visibility",
+                                tint = if (selectedButton.visible) AccentCyan else AccentPink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Box {
+                            TextButton(onClick = { remapMenuOpen = true }) {
+                                Text(if (isArabic) "تغيير" else "Remap", color = AccentCyan)
+                            }
+                            DropdownMenu(
+                                expanded = remapMenuOpen,
+                                onDismissRequest = { remapMenuOpen = false }
+                            ) {
+                                availableKeyRemapOptions.forEach { opt ->
+                                    DropdownMenuItem(
+                                        text = { Text(opt.label) },
+                                        onClick = {
+                                            remapMenuOpen = false
+                                            onUpdateSelectedButton {
+                                                it.copy(
+                                                    androidKeyCode = opt.androidKeyCode,
+                                                    jsKey = opt.jsKey,
+                                                    jsCode = opt.jsCode
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

@@ -11,3 +11,21 @@ data class PlayerLaunchArgs(
     val url: String,
     val requiresPcControls: Boolean = false
 )
+
+@Serializable
+data object GamepadCenterRoute
+
+@Serializable
+data object KeyboardMappingRoute
+
+@Serializable
+data object MouseControlRoute
+
+@Serializable
+data object ConnectedDevicesRoute
+
+@Serializable
+data object ProfilesRoute
+
+@Serializable
+data object GamingModeRoute

@@ -26,12 +26,14 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.FilterCenterFocus
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
@@ -103,12 +107,18 @@ fun PlayerMoreToolsDialog(
     isOnlineSite: Boolean,
     isMuted: Boolean,
     isRecording: Boolean,
+    showVirtualGamepad: Boolean,
+    isToolbarLocked: Boolean,
+    isImmersiveCleanMode: Boolean,
     controlMode: ControlMode,
     speedMultiplier: Float,
     videoFilter: VideoFilterMode,
     aspectRatio: AspectRatioMode,
     tabCount: Int,
     onDismiss: () -> Unit,
+    onToggleVirtualControls: () -> Unit,
+    onToggleToolbarLock: () -> Unit,
+    onToggleImmersiveCleanMode: () -> Unit,
     onToggleControlMode: () -> Unit,
     onOpenLayoutEditor: () -> Unit,
     onOpenGamepadMapping: () -> Unit,
@@ -149,6 +159,38 @@ fun PlayerMoreToolsDialog(
                     .height(430.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CompactToolTile(
+                            icon = if (showVirtualGamepad) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            tint = AccentCyan,
+                            label = if (showVirtualGamepad) {
+                                if (isArabic) "إخفاء الأزرار" else "Hide Pad"
+                            } else {
+                                if (isArabic) "إظهار الأزرار" else "Show Pad"
+                            },
+                            onClick = { onToggleVirtualControls() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactToolTile(
+                            icon = if (isToolbarLocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                            tint = AccentGold,
+                            label = if (isArabic) "قفل الشريط" else "Lock Bar",
+                            onClick = { onDismiss(); onToggleToolbarLock() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactToolTile(
+                            icon = Icons.Default.FilterCenterFocus,
+                            tint = if (isImmersiveCleanMode) AccentGreen else PrimaryPurple,
+                            label = if (isArabic) "لعب نظيف" else "Clean Mode",
+                            onClick = { onDismiss(); onToggleImmersiveCleanMode() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 item {
                     ToolRowItem(
                         icon = Icons.Default.AutoAwesome,

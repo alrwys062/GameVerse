@@ -1,6 +1,8 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.hardware.input.InputManager
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,9 +18,15 @@ import com.example.data.local.SecureKeyManager
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.AppSettings
 import com.example.data.model.ControlMode
+import com.example.data.model.ControlProfile
+import com.example.data.model.ExternalInputDeviceInfo
 import com.example.data.model.GameControlLayout
+import com.example.data.model.GameGenreTag
 import com.example.data.model.GameSite
 import com.example.data.model.GamepadProfile
+import com.example.data.model.GamingModeConfig
+import com.example.data.model.KeyboardMappingProfile
+import com.example.data.model.MouseControlProfile
 import com.example.data.model.OfflineGame
 import com.example.data.model.SiteCategory
 import com.example.data.model.SiteOverrideSettings
@@ -26,7 +34,9 @@ import com.example.data.offline.GameImporter
 import com.example.data.repository.BackupManager
 import com.example.data.repository.ControlLayoutRepository
 import com.example.data.repository.GameRepository
+import com.example.data.repository.InputProfilesRepository
 import com.example.data.repository.SitesRepository
+import com.example.ui.player.ExternalDeviceScanner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +65,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     val secureKeyManager = SecureKeyManager(application)
     val sitesRepository = SitesRepository(application)
     val controlLayoutRepository = ControlLayoutRepository(application)
+    val inputProfilesRepository = InputProfilesRepository(application)
     val gameRepository = GameRepository(
         context = application,
         favoriteDao = database.favoriteDao(),
@@ -72,6 +83,8 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val sites: StateFlow<List<GameSite>> = sitesRepository.sites
+    val profiles: StateFlow<List<ControlProfile>> = inputProfilesRepository.profiles
+    val globalGamingMode: StateFlow<GamingModeConfig> = inputProfilesRepository.globalGamingMode
 
     val favoriteIds: StateFlow<Set<String>> = gameRepository.favoriteIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -104,8 +117,14 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
             gameRepository.builtInOfflineGames
         )
 
+    private val _connectedDevices = MutableStateFlow<List<ExternalInputDeviceInfo>>(emptyList())
+    val connectedDevices: StateFlow<List<ExternalInputDeviceInfo>> = _connectedDevices.asStateFlow()
+
     private val _selectedSiteCategory = MutableStateFlow<SiteCategory?>(null)
     val selectedSiteCategory: StateFlow<SiteCategory?> = _selectedSiteCategory.asStateFlow()
+
+    private val _selectedGenreTag = MutableStateFlow<GameGenreTag?>(null)
+    val selectedGenreTag: StateFlow<GameGenreTag?> = _selectedGenreTag.asStateFlow()
 
     private val _homeSearchQuery = MutableStateFlow("")
     val homeSearchQuery: StateFlow<String> = _homeSearchQuery.asStateFlow()
@@ -128,27 +147,98 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _aiState = MutableStateFlow(AiAssistantUiState())
     val aiState: StateFlow<AiAssistantUiState> = _aiState.asStateFlow()
 
+    private val inputManager = application.getSystemService(Context.INPUT_SERVICE) as? InputManager
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = refreshConnectedDevices()
+        override fun onInputDeviceRemoved(deviceId: Int) = refreshConnectedDevices()
+        override fun onInputDeviceChanged(deviceId: Int) = refreshConnectedDevices()
+    }
+
     init {
+        refreshConnectedDevices()
+        inputManager?.registerInputDeviceListener(inputDeviceListener, null)
         viewModelScope.launch {
             sitesRepository.loadSites()
+            inputProfilesRepository.loadAll()
             refreshCacheSize()
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        inputManager?.unregisterInputDeviceListener(inputDeviceListener)
+    }
+
+    fun refreshConnectedDevices() {
+        _connectedDevices.value = ExternalDeviceScanner.scanAllConnectedDevices(getApplication())
     }
 
     fun setHomeSearchQuery(query: String) { _homeSearchQuery.value = query }
     fun setSitesSearchQuery(query: String) { _sitesSearchQuery.value = query }
     fun setOfflineSearchQuery(query: String) { _offlineSearchQuery.value = query }
     fun selectSiteCategory(category: SiteCategory?) { _selectedSiteCategory.value = category }
+    fun selectGenreTag(genreTag: GameGenreTag?) { _selectedGenreTag.value = genreTag }
 
-    fun addSite(name: String, url: String, category: SiteCategory, requiresPcControls: Boolean = false) {
+    suspend fun saveSiteCoverImage(uri: Uri): Result<String> =
+        sitesRepository.saveSiteCoverImage(uri)
+
+    fun addSite(
+        name: String,
+        url: String,
+        category: SiteCategory,
+        requiresPcControls: Boolean = false,
+        descriptionAr: String? = null,
+        descriptionEn: String? = null,
+        genreTags: List<GameGenreTag> = emptyList(),
+        iconSymbol: String? = null,
+        imageUri: String? = null,
+        customAccentColorHex: Long? = null,
+        openExternalBrowser: Boolean = false
+    ) {
         viewModelScope.launch {
-            sitesRepository.addSite(name, url, category, requiresPcControls)
+            sitesRepository.addSite(
+                name = name,
+                rawUrl = url,
+                category = category,
+                requiresPcControls = requiresPcControls,
+                descriptionAr = descriptionAr,
+                descriptionEn = descriptionEn,
+                genreTags = genreTags,
+                iconSymbol = iconSymbol,
+                imageUri = imageUri,
+                customAccentColorHex = customAccentColorHex,
+                openExternalBrowser = openExternalBrowser
+            )
         }
     }
 
-    fun updateSite(id: String, name: String, url: String, category: SiteCategory) {
+    fun updateSite(
+        id: String,
+        name: String,
+        url: String,
+        category: SiteCategory,
+        descriptionAr: String? = null,
+        descriptionEn: String? = null,
+        genreTags: List<GameGenreTag>? = null,
+        iconSymbol: String? = null,
+        imageUri: String? = null,
+        customAccentColorHex: Long? = null,
+        openExternalBrowser: Boolean? = null
+    ) {
         viewModelScope.launch {
-            sitesRepository.updateSite(id, name, url, category)
+            sitesRepository.updateSite(
+                id = id,
+                name = name,
+                rawUrl = url,
+                category = category,
+                descriptionAr = descriptionAr,
+                descriptionEn = descriptionEn,
+                genreTags = genreTags,
+                iconSymbol = iconSymbol,
+                imageUri = imageUri,
+                customAccentColorHex = customAccentColorHex,
+                openExternalBrowser = openExternalBrowser
+            )
         }
     }
 
@@ -268,7 +358,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearImportStatus() { _importState.value = ImportProgressState() }
     fun clearStatusBanner() { _statusBannerMessage.value = null }
 
-    // --- Control Layout, Gamepad Profile & Site Overrides ---
+    // --- Control Layout, Gamepad, Keyboard, Mouse, Gaming Mode & Profiles ---
 
     suspend fun loadControlLayout(gameId: String, defaultMode: ControlMode): GameControlLayout =
         controlLayoutRepository.getControlLayout(gameId, defaultMode)
@@ -285,6 +375,73 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun saveGamepadProfile(profile: GamepadProfile) {
         viewModelScope.launch { controlLayoutRepository.saveGamepadProfile(profile) }
+    }
+
+    suspend fun resetGamepadProfile(gameId: String, preferPc: Boolean): GamepadProfile =
+        controlLayoutRepository.resetGamepadProfile(gameId, preferPc)
+
+    suspend fun loadKeyboardProfile(gameId: String = "global_default"): KeyboardMappingProfile =
+        inputProfilesRepository.getKeyboardProfile(gameId)
+
+    fun saveKeyboardProfile(profile: KeyboardMappingProfile) {
+        viewModelScope.launch { inputProfilesRepository.saveKeyboardProfile(profile) }
+    }
+
+    suspend fun resetKeyboardProfile(gameId: String = "global_default"): KeyboardMappingProfile =
+        inputProfilesRepository.resetKeyboardProfile(gameId)
+
+    suspend fun loadMouseProfile(gameId: String = "global_default"): MouseControlProfile =
+        inputProfilesRepository.getMouseProfile(gameId)
+
+    fun saveMouseProfile(profile: MouseControlProfile) {
+        viewModelScope.launch { inputProfilesRepository.saveMouseProfile(profile) }
+    }
+
+    suspend fun resetMouseProfile(gameId: String = "global_default"): MouseControlProfile =
+        inputProfilesRepository.resetMouseProfile(gameId)
+
+    fun saveGlobalGamingMode(config: GamingModeConfig) {
+        viewModelScope.launch { inputProfilesRepository.saveGlobalGamingMode(config) }
+    }
+
+    fun saveProfile(profile: ControlProfile) {
+        viewModelScope.launch { inputProfilesRepository.saveProfile(profile) }
+    }
+
+    fun createCustomProfile(nameAr: String, nameEn: String, baseProfile: ControlProfile?) {
+        viewModelScope.launch {
+            val created = inputProfilesRepository.createCustomProfile(nameAr, nameEn, baseProfile)
+            settingsStore.setActiveProfileId(created.id)
+        }
+    }
+
+    fun deleteProfile(profileId: String) {
+        viewModelScope.launch { inputProfilesRepository.deleteProfile(profileId) }
+    }
+
+    fun activateProfile(profileId: String) {
+        viewModelScope.launch { settingsStore.setActiveProfileId(profileId) }
+    }
+
+    fun bindProfileToGame(gameId: String, profileId: String?) {
+        viewModelScope.launch {
+            val existing = controlLayoutRepository.getSiteOverride(gameId)
+            controlLayoutRepository.saveSiteOverride(existing.copy(assignedProfileId = profileId))
+        }
+    }
+
+    fun saveProfileAndGamingModeForGame(gameId: String, config: GamingModeConfig) {
+        viewModelScope.launch {
+            val existing = controlLayoutRepository.getSiteOverride(gameId)
+            controlLayoutRepository.saveSiteOverride(
+                existing.copy(
+                    gamingMode = config,
+                    toolbarLocked = config.hideToolbar,
+                    immersiveCleanMode = config.hideMenusAndBadges,
+                    showVirtualControls = if (config.hideTouchControls) false else null
+                )
+            )
+        }
     }
 
     suspend fun loadSiteOverride(siteId: String): SiteOverrideSettings =
@@ -319,6 +476,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     fun setVideoFilter(filter: String) { viewModelScope.launch { settingsStore.setVideoFilter(filter) } }
     fun setAspectRatio(ratio: String) { viewModelScope.launch { settingsStore.setAspectRatio(ratio) } }
     fun setSoundEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setSoundEnabled(enabled) } }
+    fun setDisconnectAlertEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setDisconnectAlertEnabled(enabled) } }
 
     fun enableParentalLock(pin: String) { viewModelScope.launch { settingsStore.enableParentalLock(pin) } }
     fun disableParentalLock() { viewModelScope.launch { settingsStore.disableParentalLock() } }

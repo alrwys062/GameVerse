@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
+import com.example.data.model.GameGenreTag
 import com.example.data.model.GameSite
 import com.example.data.model.SiteCategory
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +29,9 @@ class SitesRepository(private val context: Context) {
     private val deletedDefaultsFile: File
         get() = File(context.filesDir, "deleted_default_sites.json")
 
+    private val coversDir: File
+        get() = File(context.filesDir, "site_covers").apply { mkdirs() }
+
     private val _sites = MutableStateFlow<List<GameSite>>(emptyList())
     val sites: StateFlow<List<GameSite>> = _sites.asStateFlow()
 
@@ -45,7 +50,6 @@ class SitesRepository(private val context: Context) {
             return@withContext
         }
 
-        // Merge any newly added default sites (like igi_1, easy_games, play_games) not deleted by user
         val deletedIds = readDeletedDefaultIds()
         val existingMap = existing.associateBy { it.id }
         val newDefaults = assetSites.filter { it.id !in existingMap && it.id !in deletedIds }
@@ -56,7 +60,9 @@ class SitesRepository(private val context: Context) {
                     requiresPcControls = assetMatch.requiresPcControls,
                     descriptionAr = site.descriptionAr ?: assetMatch.descriptionAr,
                     descriptionEn = site.descriptionEn ?: assetMatch.descriptionEn,
-                    featuredBadge = site.featuredBadge ?: assetMatch.featuredBadge
+                    featuredBadge = site.featuredBadge ?: assetMatch.featuredBadge,
+                    genreTags = if (site.genreTags.isEmpty()) assetMatch.genreTags else site.genreTags,
+                    iconSymbol = site.iconSymbol ?: assetMatch.iconSymbol
                 )
             } else site
         }
@@ -89,7 +95,29 @@ class SitesRepository(private val context: Context) {
         _sites.value = list
     }
 
-    suspend fun addSite(name: String, rawUrl: String, category: SiteCategory, requiresPcControls: Boolean = false) {
+    suspend fun saveSiteCoverImage(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dest = File(coversDir, "cover_${UUID.randomUUID().toString().take(8)}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { out -> input.copyTo(out) }
+            } ?: error("Cannot read selected image")
+            dest.absolutePath
+        }
+    }
+
+    suspend fun addSite(
+        name: String,
+        rawUrl: String,
+        category: SiteCategory,
+        requiresPcControls: Boolean = false,
+        descriptionAr: String? = null,
+        descriptionEn: String? = null,
+        genreTags: List<GameGenreTag> = emptyList(),
+        iconSymbol: String? = null,
+        imageUri: String? = null,
+        customAccentColorHex: Long? = null,
+        openExternalBrowser: Boolean = false
+    ) {
         val normalizedUrl = normalizeUrl(rawUrl)
         val newSite = GameSite(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
@@ -97,16 +125,46 @@ class SitesRepository(private val context: Context) {
             url = normalizedUrl,
             category = category,
             isCustom = true,
-            requiresPcControls = requiresPcControls
+            requiresPcControls = requiresPcControls,
+            descriptionAr = descriptionAr?.takeIf { it.isNotBlank() },
+            descriptionEn = descriptionEn?.takeIf { it.isNotBlank() },
+            genreTags = genreTags,
+            iconSymbol = iconSymbol?.takeIf { it.isNotBlank() },
+            imageUri = imageUri?.takeIf { it.isNotBlank() },
+            customAccentColorHex = customAccentColorHex,
+            openExternalBrowser = openExternalBrowser
         )
         persistSites(listOf(newSite) + _sites.value)
     }
 
-    suspend fun updateSite(id: String, name: String, rawUrl: String, category: SiteCategory) {
+    suspend fun updateSite(
+        id: String,
+        name: String,
+        rawUrl: String,
+        category: SiteCategory,
+        descriptionAr: String? = null,
+        descriptionEn: String? = null,
+        genreTags: List<GameGenreTag>? = null,
+        iconSymbol: String? = null,
+        imageUri: String? = null,
+        customAccentColorHex: Long? = null,
+        openExternalBrowser: Boolean? = null
+    ) {
         val normalizedUrl = normalizeUrl(rawUrl)
         val updated = _sites.value.map { site ->
             if (site.id == id) {
-                site.copy(name = name.trim(), url = normalizedUrl, category = category)
+                site.copy(
+                    name = name.trim(),
+                    url = normalizedUrl,
+                    category = category,
+                    descriptionAr = descriptionAr ?: site.descriptionAr,
+                    descriptionEn = descriptionEn ?: site.descriptionEn,
+                    genreTags = genreTags ?: site.genreTags,
+                    iconSymbol = iconSymbol ?: site.iconSymbol,
+                    imageUri = imageUri ?: site.imageUri,
+                    customAccentColorHex = customAccentColorHex ?: site.customAccentColorHex,
+                    openExternalBrowser = openExternalBrowser ?: site.openExternalBrowser
+                )
             } else site
         }
         persistSites(updated)

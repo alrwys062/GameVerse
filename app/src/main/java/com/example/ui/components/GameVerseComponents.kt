@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -293,19 +295,46 @@ fun GameVerseBottomBar(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SiteEditorDialog(
     initialSite: GameSite?,
     isArabic: Boolean,
+    onPickCoverImage: suspend (android.net.Uri) -> Result<String> = { Result.failure(IllegalStateException("Unavailable")) },
     onDismiss: () -> Unit,
-    onConfirm: (name: String, url: String, category: SiteCategory) -> Unit
+    onConfirm: (SiteEditorDraft) -> Unit
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var name by remember { mutableStateOf(initialSite?.name ?: "") }
     var url by remember { mutableStateOf(initialSite?.url ?: "") }
     var category by remember { mutableStateOf(initialSite?.category ?: SiteCategory.BROWSER) }
+    var descriptionText by remember {
+        mutableStateOf(
+            if (isArabic) initialSite?.descriptionAr.orEmpty() else initialSite?.descriptionEn.orEmpty()
+        )
+    }
+    var iconSymbol by remember { mutableStateOf(initialSite?.iconSymbol.orEmpty()) }
+    var customAccentColorHex by remember { mutableStateOf(initialSite?.customAccentColorHex) }
+    var imageUri by remember { mutableStateOf(initialSite?.imageUri) }
+    var selectedGenres by remember { mutableStateOf(initialSite?.genreTags?.toSet() ?: emptySet()) }
+    var requiresPcControls by remember { mutableStateOf(initialSite?.requiresPcControls ?: false) }
+    var openExternalBrowser by remember { mutableStateOf(initialSite?.openExternalBrowser ?: false) }
     var expanded by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val coverPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = onPickCoverImage(uri)
+                res.onSuccess { localPath -> imageUri = localPath }
+                    .onFailure { errorMsg = it.localizedMessage ?: "Failed to load cover" }
+            }
+        }
+    }
+
+    val colorSwatches = listOf(0xFF22D3EE, 0xFF7C5CFF, 0xFFFF5C8A, 0xFFFFC53D, 0xFF34D399, 0xFFFF8C42)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -315,90 +344,241 @@ fun SiteEditorDialog(
                 text = if (initialSite == null) {
                     if (isArabic) "إضافة موقع ألعاب" else "Add Game Site"
                 } else {
-                    if (isArabic) "تعديل الموقع" else "Edit Game Site"
+                    if (isArabic) "تعديل وتخصيص الموقع" else "Edit & Customize Site"
                 },
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        errorMsg = null
-                    },
-                    label = { Text(if (isArabic) "اسم الموقع" else "Site Name") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("site_name_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    )
-                )
-
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = {
-                        url = it
-                        errorMsg = null
-                    },
-                    label = { Text(if (isArabic) "رابط الموقع (URL)" else "Site URL") },
-                    placeholder = { Text("https://example.com") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("site_url_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentCyan,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    )
-                )
-
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = !expanded }
-                ) {
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
                     OutlinedTextField(
-                        value = if (isArabic) category.arabicLabel else category.englishLabel,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(if (isArabic) "القسم" else "Category") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            errorMsg = null
+                        },
+                        label = { Text(if (isArabic) "اسم الموقع" else "Site Name") },
+                        singleLine = true,
                         modifier = Modifier
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .testTag("site_name_input"),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AccentCyan,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline
                         )
                     )
-                    ExposedDropdownMenu(
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = {
+                            url = it
+                            errorMsg = null
+                        },
+                        label = { Text(if (isArabic) "رابط الموقع (URL)" else "Site URL") },
+                        placeholder = { Text("https://example.com") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("site_url_input"),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentCyan,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        )
+                    )
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
                         expanded = expanded,
-                        onDismissRequest = { expanded = false }
+                        onExpandedChange = { expanded = !expanded }
                     ) {
-                        SiteCategory.entries.forEach { cat ->
-                            DropdownMenuItem(
-                                text = { Text(if (isArabic) cat.arabicLabel else cat.englishLabel) },
-                                onClick = {
-                                    category = cat
-                                    expanded = false
+                        OutlinedTextField(
+                            value = if (isArabic) category.arabicLabel else category.englishLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(if (isArabic) "القسم" else "Category") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AccentCyan,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            )
+                        )
+                        ExposedDropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false }
+                        ) {
+                            SiteCategory.entries.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = { Text(if (isArabic) cat.arabicLabel else cat.englishLabel) },
+                                    onClick = {
+                                        category = cat
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = descriptionText,
+                        onValueChange = { descriptionText = it },
+                        label = { Text(if (isArabic) "وصف قصير (اختياري)" else "Short Description (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = iconSymbol,
+                            onValueChange = { if (it.length <= 2) iconSymbol = it },
+                            label = { Text(if (isArabic) "أيقونة/حرف" else "Icon") },
+                            placeholder = { Text("🎮") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                coverPickerLauncher.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1.4f)
+                        ) {
+                            Text(
+                                text = if (imageUri != null) {
+                                    if (isArabic) "تغيير الغلاف ✓" else "Change Cover ✓"
+                                } else {
+                                    if (isArabic) "صورة غلاف" else "Cover Image"
                                 }
+                            )
+                        }
+                        if (imageUri != null) {
+                            IconButton(onClick = { imageUri = null }) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove cover", tint = AccentPink)
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isArabic) "لون الأيقونة المميز:" else "Custom Accent Color:",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            colorSwatches.forEach { hex ->
+                                val selected = customAccentColorHex == hex
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(hex))
+                                        .border(
+                                            width = if (selected) 3.dp else 1.dp,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            customAccentColorHex = if (selected) null else hex
+                                        }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isArabic) "تصنيفات الموقع:" else "Genre Tags:",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            com.example.data.model.GameGenreTag.entries.forEach { tag ->
+                                val chosen = selectedGenres.contains(tag)
+                                androidx.compose.material3.FilterChip(
+                                    selected = chosen,
+                                    onClick = {
+                                        selectedGenres = if (chosen) selectedGenres - tag else selectedGenres + tag
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (isArabic) tag.arabicLabel else tag.englishLabel,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = tag.color(),
+                                        selectedLabelColor = CosmicBackground
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (isArabic) "تفعيل تحكم الكمبيوتر (WASD + ماوس)" else "PC Controls (WASD + Mouse)")
+                            androidx.compose.material3.Switch(
+                                checked = requiresPcControls,
+                                onCheckedChange = { requiresPcControls = it }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (isArabic) "فتح في المتصفح الخارجي افتراضياً" else "Open in External Browser")
+                            androidx.compose.material3.Switch(
+                                checked = openExternalBrowser,
+                                onCheckedChange = { openExternalBrowser = it }
                             )
                         }
                     }
                 }
 
                 if (errorMsg != null) {
-                    Text(
-                        text = errorMsg!!,
-                        color = AccentPink,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    item {
+                        Text(
+                            text = errorMsg!!,
+                            color = AccentPink,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
             }
         },
@@ -414,7 +594,20 @@ fun SiteEditorDialog(
                         trimmedUrl.isEmpty() || !trimmedUrl.contains(".") -> {
                             errorMsg = if (isArabic) "الرجاء إدخال رابط صحيح" else "Please enter a valid URL"
                         }
-                        else -> onConfirm(trimmedName, trimmedUrl, category)
+                        else -> onConfirm(
+                            SiteEditorDraft(
+                                name = trimmedName,
+                                url = trimmedUrl,
+                                category = category,
+                                requiresPcControls = requiresPcControls,
+                                description = descriptionText.trim().ifEmpty { null },
+                                genreTags = selectedGenres.toList(),
+                                iconSymbol = iconSymbol.trim().ifEmpty { null },
+                                imageUri = imageUri,
+                                customAccentColorHex = customAccentColorHex,
+                                openExternalBrowser = openExternalBrowser
+                            )
+                        )
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
@@ -430,6 +623,19 @@ fun SiteEditorDialog(
         }
     )
 }
+
+data class SiteEditorDraft(
+    val name: String,
+    val url: String,
+    val category: SiteCategory,
+    val requiresPcControls: Boolean = false,
+    val description: String? = null,
+    val genreTags: List<com.example.data.model.GameGenreTag> = emptyList(),
+    val iconSymbol: String? = null,
+    val imageUri: String? = null,
+    val customAccentColorHex: Long? = null,
+    val openExternalBrowser: Boolean = false
+)
 
 @Composable
 fun ParentalPinDialog(

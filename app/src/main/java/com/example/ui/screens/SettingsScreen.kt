@@ -25,13 +25,17 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.FilterCenterFocus
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -42,6 +46,8 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UsbOff
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WbSunny
@@ -102,6 +108,12 @@ fun SettingsScreen(
     statusBanner: String?,
     viewModel: GameVerseViewModel,
     onOpenAiAssistant: () -> Unit,
+    onOpenGamepadCenter: () -> Unit = {},
+    onOpenKeyboardMapping: () -> Unit = {},
+    onOpenMouseControl: () -> Unit = {},
+    onOpenConnectedDevices: () -> Unit = {},
+    onOpenProfiles: () -> Unit = {},
+    onOpenGamingMode: () -> Unit = {},
     onDismissStatusBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -209,8 +221,8 @@ fun SettingsScreen(
             )
         }
 
-        // 2. Gamepad
-        item { SectionTitle(if (isArabic) "2. يد التحكم (Gamepad)" else "2. Hardware Gamepad") }
+        // 2. Gamepad, Keyboard, Mouse & Profiles Hubs
+        item { SectionTitle(if (isArabic) "2. الأجهزة والتحكم الخارجي" else "2. External Hardware & Profiles") }
         item {
             SettingToggleCard(
                 icon = Icons.Default.Gamepad,
@@ -219,6 +231,16 @@ fun SettingsScreen(
                 subtitle = if (isArabic) "إخفاء اللوحة الافتراضية تلقائياً عند اتصال يد بلوتوث/USB" else "Hide touch overlay when Bluetooth/USB gamepad connects",
                 checked = settings.autoHideTouchOnGamepad,
                 onCheckedChange = viewModel::setAutoHideTouchOnGamepad
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.UsbOff,
+                iconTint = AccentPink,
+                title = if (isArabic) "تنبيه فصل الجهاز الخارجي أثناء اللعب" else "External Device Disconnect Alert",
+                subtitle = if (isArabic) "تنبيه فوري غير مزعج دون إغلاق اللعبة" else "Non-blocking alert on Bluetooth/USB disconnect",
+                checked = settings.disconnectAlertEnabled,
+                onCheckedChange = viewModel::setDisconnectAlertEnabled
             )
         }
         item {
@@ -240,9 +262,69 @@ fun SettingsScreen(
         item {
             SettingActionCard(
                 icon = Icons.Default.Gamepad,
+                iconTint = AccentGreen,
+                title = "GAMEPAD CENTER",
+                subtitle = if (isArabic) "اختبار 16 زراً، معايرة Analog، وتخصيص اليد" else "16-button tester, analog calibration & remapping",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = onOpenGamepadCenter
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.Keyboard,
                 iconTint = AccentCyan,
-                title = if (isArabic) "تعيين الأزرار والاختبار الحي" else "Gamepad Mapping & Live Tester",
-                subtitle = if (isArabic) "تخصيص الأزرار واستيراد/تصدير JSON" else "Customize bindings and test controller",
+                title = "KEYBOARD MAPPING",
+                subtitle = if (isArabic) "كيبورد USB/Bluetooth، سحب وإفلات، واختصارات F1-F12" else "Physical keyboard remapping & shortcuts",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = onOpenKeyboardMapping
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.Mouse,
+                iconTint = PrimaryPurple,
+                title = "MOUSE CONTROL",
+                subtitle = if (isArabic) "سرعة المؤشر، إخفاء المؤشر، وحصر Pointer Capture" else "Pointer speed, sensitivity & FPS capture",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = onOpenMouseControl
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.BluetoothConnected,
+                iconTint = AccentGold,
+                title = "CONNECTED DEVICES",
+                subtitle = if (isArabic) "عرض وفحص أجهزة Bluetooth وUSB المتصلة" else "Scan & test connected Bluetooth/USB devices",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = onOpenConnectedDevices
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.Tune,
+                iconTint = AccentPink,
+                title = "PROFILES",
+                subtitle = if (isArabic) "FPS PRO، RACING PRO، وبروفايلات مخصصة لكل لعبة" else "Manage & assign built-in and custom profiles",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = onOpenProfiles
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.FilterCenterFocus,
+                iconTint = AccentGreen,
+                title = "GAMING MODE",
+                subtitle = if (isArabic) "إخفاء القوائم، قفل التخطيط، ووضع اللعب النظيف" else "Clean distraction-free gameplay configuration",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = onOpenGamingMode
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.Gamepad,
+                iconTint = AccentCyan,
+                title = if (isArabic) "محرر يد التحكم السريع (JSON)" else "Quick Gamepad Dialog (JSON)",
+                subtitle = if (isArabic) "تصدير واستيراد ملفات اليد" else "Import / Export gamepad JSON",
                 actionLabel = if (isArabic) "فتح" else "Open",
                 onClick = { showGamepadDialog = true }
             )

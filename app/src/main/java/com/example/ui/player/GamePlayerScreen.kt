@@ -9,10 +9,12 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.hardware.input.InputManager
 import android.net.Uri
+import android.os.Build
 import android.os.Message
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -51,17 +53,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.FilterCenterFocus
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenLockRotation
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.UsbOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WbSunny
@@ -112,6 +120,10 @@ import com.example.data.model.AspectRatioMode
 import com.example.data.model.ControlMode
 import com.example.data.model.GameControlLayout
 import com.example.data.model.GamepadProfile
+import com.example.data.model.GamingModeConfig
+import com.example.data.model.HardwareDeviceType
+import com.example.data.model.KeyboardMappingProfile
+import com.example.data.model.MouseControlProfile
 import com.example.data.model.SiteOverrideSettings
 import com.example.data.model.VideoFilterMode
 import com.example.ui.navigation.PlayerLaunchArgs
@@ -137,21 +149,38 @@ private const val DESKTOP_USER_AGENT =
 
 private class GameVerseWebView(context: Context) : WebView(context) {
     var onGamepadKey: ((KeyEvent) -> Boolean)? = null
+    var onKeyboardKey: ((KeyEvent) -> Boolean)? = null
     var onGamepadMotion: ((MotionEvent) -> Boolean)? = null
+    var onMouseMotion: ((MotionEvent) -> Boolean)? = null
+    var onCapturedMouseEvent: ((MotionEvent) -> Boolean)? = null
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (event != null && onGamepadKey?.invoke(event) == true) return true
+        if (event != null) {
+            if (onGamepadKey?.invoke(event) == true) return true
+            if (onKeyboardKey?.invoke(event) == true) return true
+        }
         return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        if (event != null && onGamepadKey?.invoke(event) == true) return true
+        if (event != null) {
+            if (onGamepadKey?.invoke(event) == true) return true
+            if (onKeyboardKey?.invoke(event) == true) return true
+        }
         return super.onKeyUp(keyCode, event)
     }
 
     override fun onGenericMotionEvent(event: MotionEvent?): Boolean {
-        if (event != null && onGamepadMotion?.invoke(event) == true) return true
+        if (event != null) {
+            if (onGamepadMotion?.invoke(event) == true) return true
+            if (onMouseMotion?.invoke(event) == true) return true
+        }
         return super.onGenericMotionEvent(event)
+    }
+
+    override fun onCapturedPointerEvent(event: MotionEvent?): Boolean {
+        if (event != null && onCapturedMouseEvent?.invoke(event) == true) return true
+        return super.onCapturedPointerEvent(event)
     }
 }
 
@@ -177,6 +206,9 @@ fun GamePlayerScreen(
 
     val isPcSite = remember(args) {
         args.requiresPcControls || BrowserSecurityHelper.isPcGameSiteUrl(args.url)
+    }
+    val hasNativeTouchGameUi = remember(args.url) {
+        args.url.contains("playigi.com", ignoreCase = true)
     }
 
     val startTimeMs = remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -209,21 +241,31 @@ fun GamePlayerScreen(
             )
         )
     }
+    var keyboardProfile by remember(args.itemId) { mutableStateOf(KeyboardMappingProfile(gameId = args.itemId)) }
+    var mouseProfile by remember(args.itemId) { mutableStateOf(MouseControlProfile(gameId = args.itemId)) }
+    val globalGamingMode by viewModel.globalGamingMode.collectAsStateWithLifecycle()
+    val allProfiles by viewModel.profiles.collectAsStateWithLifecycle()
+    var gamingModeConfig by remember(args.itemId) { mutableStateOf(globalGamingMode) }
 
     var isFullscreen by remember { mutableStateOf(true) }
-    var isHudVisible by remember { mutableStateOf(true) }
+    var isToolbarLocked by remember(args.itemId) { mutableStateOf(false) }
+    var isImmersiveCleanMode by remember(args.itemId) { mutableStateOf(false) }
+    var isHudVisible by remember(args.itemId) { mutableStateOf(true) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var isDesktopMode by remember(args.itemId) { mutableStateOf(settings.defaultDesktopMode || isPcSite) }
     var isKeepScreenOn by remember { mutableStateOf(settings.keepScreenOn) }
     var isAutoRotate by remember { mutableStateOf(settings.autoRotateInPlayer) }
     var forceLandscape by remember(args.itemId) { mutableStateOf(isPcSite) }
     var isMuted by remember { mutableStateOf(!settings.soundEnabled) }
+    var isPointerCaptured by remember { mutableStateOf(false) }
+    var disconnectedDeviceNotice by remember { mutableStateOf<String?>(null) }
 
+    val allConnectedDevices by viewModel.connectedDevices.collectAsStateWithLifecycle()
     var connectedPads by remember { mutableStateOf(GamepadUtils.getConnectedGamepads(context)) }
     var liveGamepadState by remember { mutableStateOf(LiveGamepadState()) }
     var showVirtualGamepad by remember(args.itemId) {
         val hasPad = connectedPads.isNotEmpty()
-        mutableStateOf((args.itemType == "OFFLINE" || isPcSite) && !(hasPad && settings.autoHideTouchOnGamepad))
+        mutableStateOf((args.itemType == "OFFLINE" || (isPcSite && !hasNativeTouchGameUi)) && !(hasPad && settings.autoHideTouchOnGamepad))
     }
     var isEditLayoutMode by remember { mutableStateOf(false) }
     var isTouchLocked by remember { mutableStateOf(false) }
@@ -265,27 +307,85 @@ fun GamePlayerScreen(
 
     val assetLoader = remember(context) { GameWebViewAssetHelper.createAssetLoader(context) }
 
-    // Load saved layout, gamepad profile, and site overrides
+    fun persistPerGamePlayerState(
+        locked: Boolean = isToolbarLocked,
+        showControls: Boolean? = showVirtualGamepad,
+        cleanMode: Boolean = isImmersiveCleanMode
+    ) {
+        val updated = siteOverride.copy(
+            toolbarLocked = locked,
+            showVirtualControls = showControls,
+            immersiveCleanMode = cleanMode
+        )
+        siteOverride = updated
+        viewModel.saveSiteOverride(updated)
+    }
+
+    fun lockToolbarAndHide(cleanMode: Boolean = isImmersiveCleanMode) {
+        isToolbarLocked = true
+        isImmersiveCleanMode = cleanMode
+        isHudVisible = false
+        isEditLayoutMode = false
+        findInPageVisible = false
+        if (cleanMode) isFullscreen = true
+        persistPerGamePlayerState(locked = true, cleanMode = cleanMode)
+    }
+
+    fun unlockToolbarAndShow() {
+        isToolbarLocked = false
+        isImmersiveCleanMode = false
+        isHudVisible = true
+        hudInteractionTick++
+        persistPerGamePlayerState(locked = false, cleanMode = false)
+    }
+
+    // Load saved layout, gamepad, keyboard, mouse, assigned profile, and gaming mode per game
     LaunchedEffect(args.itemId) {
         val loadedOverride = viewModel.loadSiteOverride(args.itemId)
         siteOverride = loadedOverride
+        val assignedProfile = allProfiles.firstOrNull {
+            it.id == (loadedOverride.assignedProfileId ?: settings.activeProfileId)
+        }
+        val effectiveGm = loadedOverride.gamingMode ?: assignedProfile?.gamingMode ?: globalGamingMode
+        gamingModeConfig = effectiveGm
+
         val resolvedMode = when (loadedOverride.controlMode) {
             "PC" -> ControlMode.PC
             "CONSOLE" -> ControlMode.CONSOLE
-            else -> if (isPcSite || settings.defaultControlMode == "PC") ControlMode.PC else ControlMode.CONSOLE
+            else -> when {
+                isPcSite || settings.defaultControlMode == "PC" -> ControlMode.PC
+                assignedProfile != null -> assignedProfile.controlMode
+                else -> ControlMode.CONSOLE
+            }
         }
         activeMode = resolvedMode
         val loadedLayout = viewModel.loadControlLayout(args.itemId, resolvedMode)
         controlLayout = loadedLayout.copy(
-            globalScale = if (loadedLayout.globalScale == 1f) settings.controlScale else loadedLayout.globalScale,
-            globalAlpha = if (loadedLayout.globalAlpha == 0.88f) settings.controlAlpha else loadedLayout.globalAlpha
+            globalScale = if (loadedLayout.globalScale == 1f) (assignedProfile?.touchScale ?: settings.controlScale) else loadedLayout.globalScale,
+            globalAlpha = if (loadedLayout.globalAlpha == 0.88f) (assignedProfile?.touchAlpha ?: settings.controlAlpha) else loadedLayout.globalAlpha,
+            isLayoutLocked = loadedLayout.isLayoutLocked || effectiveGm.lockControlLayout
         )
         gamepadProfile = viewModel.loadGamepadProfile(args.itemId, resolvedMode == ControlMode.PC)
+        keyboardProfile = viewModel.loadKeyboardProfile(args.itemId)
+        mouseProfile = viewModel.loadMouseProfile(args.itemId)
         loadedOverride.desktopMode?.let { isDesktopMode = it }
         isMuted = loadedOverride.muted || !settings.soundEnabled
         when (loadedOverride.orientation) {
             "LANDSCAPE" -> forceLandscape = true
             "PORTRAIT" -> forceLandscape = false
+        }
+        isFullscreen = effectiveGm.fullscreenEnabled
+        isToolbarLocked = loadedOverride.toolbarLocked || effectiveGm.hideToolbar
+        isImmersiveCleanMode = loadedOverride.immersiveCleanMode || effectiveGm.hideMenusAndBadges
+        if (isToolbarLocked || isImmersiveCleanMode) {
+            isHudVisible = false
+            isFullscreen = true
+        }
+        val explicitTouch = loadedOverride.showVirtualControls
+        if (explicitTouch != null) {
+            showVirtualGamepad = explicitTouch
+        } else if (effectiveGm.hideTouchControls || (effectiveGm.gamepadWithoutTouch && connectedPads.isNotEmpty())) {
+            showVirtualGamepad = false
         }
     }
 
@@ -296,6 +396,7 @@ fun GamePlayerScreen(
     }
 
     fun injectHelperScript(wv: WebView?) {
+        WebGlStabilityHelper.injectFallback(wv)
         val script = """
             (function(){
                 if (!window.__gvHelpersReady) {
@@ -386,6 +487,36 @@ fun GamePlayerScreen(
         webViewRef?.evaluateJavascript("window.__gvMouseBtn && window.__gvMouseBtn($buttonIndex, $isDown);", null)
     }
 
+    fun dispatchMouseWheel(deltaY: Float) {
+        val script = """
+            (function(){
+                var target = document.pointerLockElement || document.querySelector('canvas') || document.body;
+                if (target) {
+                    target.dispatchEvent(new WheelEvent('wheel', { deltaY: ${-deltaY * 40f}, bubbles: true }));
+                }
+            })();
+        """.trimIndent()
+        webViewRef?.evaluateJavascript(script, null)
+    }
+
+    fun togglePointerCaptureMode() {
+        val wv = webViewRef ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (isPointerCaptured) {
+                wv.releasePointerCapture()
+                isPointerCaptured = false
+                statusNotice = if (isArabic) "تم تحرير مؤشر الماوس" else "Mouse capture released"
+            } else {
+                wv.requestFocus()
+                wv.requestPointerCapture()
+                isPointerCaptured = true
+                statusNotice = if (isArabic) "تم تفعيل وضع FPS Capture للماوس (Alt+M للإلغاء)" else "FPS Mouse Capture active (Alt+M to release)"
+            }
+        } else {
+            statusNotice = if (isArabic) "ميزة حصر الماوس تتطلب Android 8+" else "Pointer capture requires Android 8+"
+        }
+    }
+
     val gamepadProcessor = remember(args.itemId) {
         GamepadInputProcessor(
             onKeyMapped = { code, jsKey, jsCode, mouseAct, down ->
@@ -398,33 +529,94 @@ fun GamePlayerScreen(
             onMouseLookDelta = ::dispatchMouseDelta,
             onLiveStateChanged = { state ->
                 liveGamepadState = state
-                webViewRef?.evaluateJavascript(GamepadUtils.buildGamepadApiSyncScript(state), null)
+                val padCount = if (gamepadProfile.multiControllerEnabled) connectedPads.size.coerceAtLeast(1) else 1
+                webViewRef?.evaluateJavascript(GamepadUtils.buildGamepadApiSyncScript(state, padCount), null)
             }
         )
     }
 
-    // InputManager hot-plug listener for Bluetooth / USB controllers
+    val keyboardProcessor = remember(args.itemId) {
+        KeyboardInputProcessor(
+            onKeyMapped = { code, jsKey, jsCode, mouseAct, down ->
+                when (mouseAct) {
+                    "LEFT_CLICK" -> dispatchMouseButton(0, down)
+                    "RIGHT_CLICK" -> dispatchMouseButton(2, down)
+                    else -> dispatchKeyToGame(code, jsKey, jsCode, down)
+                }
+            },
+            onToggleHudShortcut = {
+                if (isToolbarLocked) unlockToolbarAndShow() else lockToolbarAndHide(cleanMode = isImmersiveCleanMode)
+            },
+            onToggleMouseCaptureShortcut = ::togglePointerCaptureMode
+        )
+    }
+
+    val mouseProcessor = remember(args.itemId) {
+        MouseInputProcessor(
+            onMouseMoveDelta = ::dispatchMouseDelta,
+            onMouseButtonAction = { action, down ->
+                when (action) {
+                    "LEFT_CLICK" -> dispatchMouseButton(0, down)
+                    "RIGHT_CLICK" -> dispatchMouseButton(2, down)
+                    "MIDDLE_CLICK", "KEY_R" -> dispatchKeyToGame(KeyEvent.KEYCODE_R, "r", "KeyR", down)
+                    "KEY_SPACE" -> dispatchKeyToGame(KeyEvent.KEYCODE_SPACE, " ", "Space", down)
+                    "KEY_E" -> dispatchKeyToGame(KeyEvent.KEYCODE_E, "e", "KeyE", down)
+                }
+            },
+            onMouseWheel = ::dispatchMouseWheel
+        )
+    }
+
+    // Track previous external device count to raise a non-blocking alert when a device disconnects mid-game
+    var prevExternalCount by remember(args.itemId) { mutableIntStateOf(allConnectedDevices.size) }
+    LaunchedEffect(allConnectedDevices) {
+        viewModel.refreshConnectedDevices()
+        val nowCount = allConnectedDevices.size
+        if (nowCount < prevExternalCount && settings.disconnectAlertEnabled) {
+            disconnectedDeviceNotice = if (isArabic) {
+                "تم فصل جهاز تحكم خارجي — يمكنك إعادة توصيله دون إغلاق اللعبة"
+            } else {
+                "External input device disconnected — reconnect anytime without closing game"
+            }
+        } else if (nowCount > prevExternalCount) {
+            disconnectedDeviceNotice = null
+        }
+        prevExternalCount = nowCount
+    }
+
+    // InputManager hot-plug listener for Bluetooth / USB controllers, keyboards & mice
     DisposableEffect(context) {
         val im = context.getSystemService(Context.INPUT_SERVICE) as? InputManager
         val listener = object : InputManager.InputDeviceListener {
-            private fun syncPads(added: Boolean? = null) {
+            private fun syncDevices(added: Boolean? = null) {
+                viewModel.refreshConnectedDevices()
                 val pads = GamepadUtils.getConnectedGamepads(context)
                 connectedPads = pads
-                if (added == true && pads.isNotEmpty()) {
-                    statusNotice = if (isArabic) "تم توصيل يد التحكم: ${pads.first().name}" else "Controller connected: ${pads.first().name}"
-                    if (settings.autoHideTouchOnGamepad && !isEditLayoutMode) {
+                val allExt = ExternalDeviceScanner.scanAllConnectedDevices(context)
+                if (added == true && allExt.isNotEmpty()) {
+                    disconnectedDeviceNotice = null
+                    val latest = allExt.first()
+                    statusNotice = if (isArabic) "تم التوصيل: ${latest.name}" else "Connected: ${latest.name}"
+                    if ((settings.autoHideTouchOnGamepad || gamingModeConfig.gamepadWithoutTouch) && pads.isNotEmpty() && !isEditLayoutMode) {
                         showVirtualGamepad = false
                     }
                 } else if (added == false) {
-                    statusNotice = if (isArabic) "تم فصل يد التحكم" else "Controller disconnected"
-                    if (pads.isEmpty() && (args.itemType == "OFFLINE" || isPcSite)) {
+                    if (settings.disconnectAlertEnabled) {
+                        disconnectedDeviceNotice = if (isArabic) {
+                            "تم فصل الجهاز الخارجي — أعد توصيله عبر البلوتوث أو USB دون إغلاق اللعبة"
+                        } else {
+                            "External device disconnected — reconnect Bluetooth/USB without exiting"
+                        }
+                    }
+                    val allowAutoRestore = siteOverride.showVirtualControls ?: !hasNativeTouchGameUi
+                    if (pads.isEmpty() && allowAutoRestore && (args.itemType == "OFFLINE" || isPcSite)) {
                         showVirtualGamepad = true
                     }
                 }
             }
-            override fun onInputDeviceAdded(deviceId: Int) = syncPads(true)
-            override fun onInputDeviceRemoved(deviceId: Int) = syncPads(false)
-            override fun onInputDeviceChanged(deviceId: Int) = syncPads(null)
+            override fun onInputDeviceAdded(deviceId: Int) = syncDevices(true)
+            override fun onInputDeviceRemoved(deviceId: Int) = syncDevices(false)
+            override fun onInputDeviceChanged(deviceId: Int) = syncDevices(null)
         }
         im?.registerInputDeviceListener(listener, null)
         onDispose { im?.unregisterInputDeviceListener(listener) }
@@ -454,9 +646,11 @@ fun GamePlayerScreen(
         }
     }
 
-    // Auto-hide HUD after 3 seconds of inactivity (only when not editing layout)
-    LaunchedEffect(isHudVisible, hudInteractionTick, isEditLayoutMode) {
-        if (isHudVisible && !isEditLayoutMode) {
+    // Auto-hide HUD after 3 seconds of inactivity (paused when editing layout or dialogs open)
+    val anyDialogOpen = showMoreToolsDialog || showGamepadDialog || showAiDialog ||
+        showSiteOverrideDialog || showTabsDialog || showBookmarksDialog || showDownloadsDialog
+    LaunchedEffect(isHudVisible, hudInteractionTick, isEditLayoutMode, anyDialogOpen, isToolbarLocked) {
+        if (isHudVisible && !isEditLayoutMode && !anyDialogOpen && !isToolbarLocked) {
             delay(3000L)
             isHudVisible = false
         }
@@ -527,14 +721,16 @@ fun GamePlayerScreen(
             .background(Color.Black)
             .onPreviewKeyEvent { keyEvent ->
                 val native = keyEvent.nativeKeyEvent
-                if (gamepadProcessor.handleKeyEvent(native, gamepadProfile)) {
-                    true
-                } else {
-                    val kc = native.keyCode
-                    if (kc != KeyEvent.KEYCODE_BACK && kc != KeyEvent.KEYCODE_VOLUME_UP && kc != KeyEvent.KEYCODE_VOLUME_DOWN) {
-                        webViewRef?.dispatchKeyEvent(native)
+                when {
+                    gamepadProcessor.handleKeyEvent(native, gamepadProfile) -> true
+                    keyboardProcessor.handleKeyEvent(native, keyboardProfile) -> true
+                    else -> {
+                        val kc = native.keyCode
+                        if (kc != KeyEvent.KEYCODE_BACK && kc != KeyEvent.KEYCODE_VOLUME_UP && kc != KeyEvent.KEYCODE_VOLUME_DOWN) {
+                            webViewRef?.dispatchKeyEvent(native)
+                        }
+                        false
                     }
-                    false
                 }
             }
     ) {
@@ -565,7 +761,14 @@ fun GamePlayerScreen(
                             isFocusableInTouchMode = true
 
                             onGamepadKey = { ev -> gamepadProcessor.handleKeyEvent(ev, gamepadProfile) }
+                            onKeyboardKey = { ev -> keyboardProcessor.handleKeyEvent(ev, keyboardProfile) }
                             onGamepadMotion = { ev -> gamepadProcessor.handleMotionEvent(ev, gamepadProfile) }
+                            onMouseMotion = { ev -> mouseProcessor.handleGenericMotion(ev, mouseProfile) }
+                            onCapturedMouseEvent = { ev -> mouseProcessor.handleCapturedPointerEvent(ev, mouseProfile) }
+
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && mouseProfile.hideCursorInGame) {
+                                pointerIcon = PointerIcon.getSystemIcon(ctx, PointerIcon.TYPE_NULL)
+                            }
 
                             val appSettings = settings
                             this.settings.apply {
@@ -647,6 +850,7 @@ fun GamePlayerScreen(
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     isLoading = true
                                     pageErrorMessage = null
+                                    WebGlStabilityHelper.injectFallback(view)
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -709,6 +913,7 @@ fun GamePlayerScreen(
                                 }
                             }
 
+                            WebGlStabilityHelper.attachDocumentStartGuard(this)
                             webViewRef = this
                             if (CustomTabsHelper.requiresExternalCustomTab(args.url)) {
                                 CustomTabsHelper.openInCustomTab(ctx, args.url)
@@ -789,6 +994,11 @@ fun GamePlayerScreen(
                 hapticEnabled = settings.hapticFeedbackEnabled,
                 isArabic = isArabic,
                 onUpdateLayout = { controlLayout = it },
+                onSelectPreset = { preset ->
+                    controlLayout = viewModel.controlLayoutRepository.layoutForPreset(args.itemId, preset)
+                    activeMode = controlLayout.mode
+                    statusNotice = if (isArabic) "تم تطبيق: ${preset.arabicLabel}" else "Applied: ${preset.englishLabel}"
+                },
                 onSaveLayout = { updated ->
                     viewModel.saveControlLayout(updated)
                     statusNotice = if (isArabic) "تم حفظ تخطيط التحكم لهذه اللعبة" else "Control layout saved"
@@ -805,32 +1015,34 @@ fun GamePlayerScreen(
             )
         }
 
-        // FPS & Recording Badges
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 12.dp, top = 62.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (settings.showFpsCounter) {
-                Surface(shape = RoundedCornerShape(10.dp), color = CosmicBackground.copy(alpha = 0.78f)) {
-                    Text(
-                        text = "$currentFps FPS",
-                        color = AccentGreen,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+        // FPS & Recording Badges (hidden in clean immersive mode unless recording)
+        if (!isImmersiveCleanMode || isRecording) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 12.dp, top = 62.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (settings.showFpsCounter && !isImmersiveCleanMode) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = CosmicBackground.copy(alpha = 0.78f)) {
+                        Text(
+                            text = "$currentFps FPS",
+                            color = AccentGreen,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
-            }
-            if (isRecording) {
-                Surface(shape = RoundedCornerShape(10.dp), color = AccentPink.copy(alpha = 0.85f)) {
-                    Text(
-                        text = if (isArabic) "● جاري التسجيل" else "● REC",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                if (isRecording) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = AccentPink.copy(alpha = 0.85f)) {
+                        Text(
+                            text = if (isArabic) "● جاري التسجيل" else "● REC",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
         }
@@ -883,6 +1095,49 @@ fun GamePlayerScreen(
             }
         }
 
+        // Non-blocking External Device Disconnect Alert
+        disconnectedDeviceNotice?.let { disconnectMsg ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = CosmicCard.copy(alpha = 0.96f),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 78.dp, start = 16.dp, end = 16.dp)
+                    .testTag("disconnect_alert_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.UsbOff, contentDescription = null, tint = AccentPink, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = disconnectMsg,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        viewModel.refreshConnectedDevices()
+                        connectedPads = GamepadUtils.getConnectedGamepads(context)
+                        if (allConnectedDevices.isNotEmpty() || connectedPads.isNotEmpty()) {
+                            disconnectedDeviceNotice = null
+                            statusNotice = if (isArabic) "تمت إعادة الاتصال ✓" else "Reconnected ✓"
+                        }
+                    }) {
+                        Text(if (isArabic) "فحص" else "Scan", color = AccentGreen)
+                    }
+                    TextButton(onClick = {
+                        showVirtualGamepad = true
+                        disconnectedDeviceNotice = null
+                    }) {
+                        Text(if (isArabic) "لمس" else "Touch", color = AccentCyan)
+                    }
+                }
+            }
+        }
+
         // Status / Share Toast Banner
         statusNotice?.let { msg ->
             Surface(
@@ -915,133 +1170,205 @@ fun GamePlayerScreen(
             }
         }
 
-        // Top-Edge Invisible Tap Strip to Reveal Hidden HUD
-        if (!isHudVisible && !isTouchLocked) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        isHudVisible = true
-                        hudInteractionTick++
-                    }
-            )
-        }
-
-        // Floating HUD Toolbar (Scrollable without clipping, Auto-hides after 3s)
+        // Floating HUD Toolbar (Scrollable without clipping; never pops up when locked or on accidental edge touch)
         if (!isTouchLocked) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AnimatedVisibility(visible = isHudVisible) {
+            if (isToolbarLocked) {
+                // Small unobtrusive floating Lock button that unlocks & shows toolbar on tap
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 4.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { unlockToolbarAndShow() }
+                        .testTag("floating_toolbar_unlock_button"),
+                    contentAlignment = Alignment.Center
+                ) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = CosmicBackground.copy(alpha = 0.90f),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.fillMaxWidth()
+                        shape = CircleShape,
+                        color = CosmicBackground.copy(alpha = if (isImmersiveCleanMode) 0.48f else 0.72f),
+                        shadowElevation = 4.dp
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Box(
+                            modifier = Modifier.size(34.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            HudIconButton(Icons.Default.Close, if (isArabic) "إغلاق" else "Close", AccentPink, { finishSessionAndExit() }, "player_close_button")
-                            HudIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (isArabic) "رجوع" else "Back", Color.White, {
-                                hudInteractionTick++
-                                val wv = webViewRef
-                                if (wv != null && wv.canGoBack()) wv.goBack() else finishSessionAndExit()
-                            })
-                            HudIconButton(Icons.Default.Refresh, if (isArabic) "تحديث" else "Reload", Color.White, {
-                                hudInteractionTick++
-                                pageErrorMessage = null
-                                webViewRef?.reload()
-                            })
-                            HudIconButton(if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (isArabic) "شاشة" else "Screen", if (isFullscreen) AccentCyan else Color.White, {
-                                hudInteractionTick++
-                                isFullscreen = !isFullscreen
-                            })
-                            HudIconButton(if (isAutoRotate || forceLandscape) Icons.Default.ScreenRotation else Icons.Default.ScreenLockRotation, if (isArabic) "تدوير" else "Rotate", if (forceLandscape) AccentGold else AccentCyan, {
-                                hudInteractionTick++
-                                forceLandscape = !forceLandscape
-                            })
-                            HudIconButton(Icons.Default.WbSunny, if (isArabic) "إضاءة" else "Awake", if (isKeepScreenOn) AccentGold else Color.White, {
-                                hudInteractionTick++
-                                isKeepScreenOn = !isKeepScreenOn
-                            })
-                            if (isOnlineSite) {
-                                HudIconButton(Icons.Default.DesktopWindows, if (isArabic) "كمبيوتر" else "Desktop", if (isDesktopMode) AccentCyan else Color.White, {
-                                    hudInteractionTick++
-                                    isDesktopMode = !isDesktopMode
-                                })
-                            }
-                            HudIconButton(Icons.Default.Gamepad, if (isArabic) "تحكم" else "Pad", if (showVirtualGamepad) PrimaryPurple else Color.White, {
-                                hudInteractionTick++
-                                showVirtualGamepad = !showVirtualGamepad
-                            }, "player_gamepad_toggle")
-                            HudIconButton(Icons.Default.Tune, if (isArabic) "تخطيط" else "Edit", if (isEditLayoutMode) AccentGold else Color.White, {
-                                showVirtualGamepad = true
-                                isEditLayoutMode = !isEditLayoutMode
-                                hudInteractionTick++
-                            }, "player_edit_layout_button")
-                            HudIconButton(Icons.Default.MoreHoriz, if (isArabic) "المزيد" else "More", AccentCyan, {
-                                hudInteractionTick++
-                                showMoreToolsDialog = true
-                            }, "player_more_button")
-                            HudIconButton(Icons.Default.VisibilityOff, if (isArabic) "إخفاء" else "Hide", Color.White, {
-                                isHudVisible = false
-                            }, "player_hide_hud_button")
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = if (isArabic) "فتح شريط التحكم" else "Unlock Control Bar",
+                                tint = AccentGold,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AnimatedVisibility(visible = isHudVisible) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = CosmicBackground.copy(alpha = 0.90f),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                HudIconButton(Icons.Default.Close, if (isArabic) "إغلاق" else "Close", AccentPink, { finishSessionAndExit() }, "player_close_button")
+                                HudIconButton(Icons.AutoMirrored.Filled.ArrowBack, if (isArabic) "رجوع" else "Back", Color.White, {
+                                    hudInteractionTick++
+                                    val wv = webViewRef
+                                    if (wv != null && wv.canGoBack()) wv.goBack() else finishSessionAndExit()
+                                })
+                                if (isOnlineSite) {
+                                    HudIconButton(Icons.AutoMirrored.Filled.ArrowForward, if (isArabic) "تقدم" else "Forward", Color.White, {
+                                        hudInteractionTick++
+                                        val wv = webViewRef
+                                        if (wv != null && wv.canGoForward()) wv.goForward()
+                                    }, "player_forward_button")
+                                }
+                                HudIconButton(Icons.Default.Refresh, if (isArabic) "تحديث" else "Reload", Color.White, {
+                                    hudInteractionTick++
+                                    pageErrorMessage = null
+                                    webViewRef?.reload()
+                                })
+                                HudIconButton(
+                                    icon = Icons.Default.Mouse,
+                                    label = if (isArabic) "ماوس FPS" else "Capture",
+                                    tint = if (isPointerCaptured) AccentGreen else Color.White,
+                                    onClick = {
+                                        hudInteractionTick++
+                                        togglePointerCaptureMode()
+                                    },
+                                    testTag = "player_mouse_capture_button"
+                                )
+                                HudIconButton(
+                                    icon = if (showVirtualGamepad) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    label = if (showVirtualGamepad) {
+                                        if (isArabic) "إخفاء الأزرار" else "Hide Pad"
+                                    } else {
+                                        if (isArabic) "إظهار الأزرار" else "Show Pad"
+                                    },
+                                    tint = if (showVirtualGamepad) AccentCyan else Color.White.copy(alpha = 0.72f),
+                                    onClick = {
+                                        hudInteractionTick++
+                                        val nextVisible = !showVirtualGamepad
+                                        showVirtualGamepad = nextVisible
+                                        if (!nextVisible) isEditLayoutMode = false
+                                        persistPerGamePlayerState(showControls = nextVisible)
+                                    },
+                                    testTag = "player_gamepad_toggle"
+                                )
+                                HudIconButton(
+                                    icon = Icons.Default.Lock,
+                                    label = if (isArabic) "قفل الشريط" else "Lock Bar",
+                                    tint = AccentGold,
+                                    onClick = { lockToolbarAndHide(cleanMode = false) },
+                                    testTag = "player_lock_toolbar_button"
+                                )
+                                HudIconButton(
+                                    icon = Icons.Default.FilterCenterFocus,
+                                    label = if (isArabic) "لعب نظيف" else "Clean",
+                                    tint = if (isImmersiveCleanMode) AccentGreen else Color.White,
+                                    onClick = { lockToolbarAndHide(cleanMode = true) },
+                                    testTag = "player_immersive_clean_button"
+                                )
+                                HudIconButton(if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (isArabic) "شاشة" else "Screen", if (isFullscreen) AccentCyan else Color.White, {
+                                    hudInteractionTick++
+                                    isFullscreen = !isFullscreen
+                                })
+                                HudIconButton(if (isAutoRotate || forceLandscape) Icons.Default.ScreenRotation else Icons.Default.ScreenLockRotation, if (isArabic) "تدوير" else "Rotate", if (forceLandscape) AccentGold else AccentCyan, {
+                                    hudInteractionTick++
+                                    forceLandscape = !forceLandscape
+                                })
+                                HudIconButton(Icons.Default.WbSunny, if (isArabic) "إضاءة" else "Awake", if (isKeepScreenOn) AccentGold else Color.White, {
+                                    hudInteractionTick++
+                                    isKeepScreenOn = !isKeepScreenOn
+                                })
+                                if (isOnlineSite) {
+                                    HudIconButton(Icons.Default.DesktopWindows, if (isArabic) "كمبيوتر" else "Desktop", if (isDesktopMode) AccentCyan else Color.White, {
+                                        hudInteractionTick++
+                                        isDesktopMode = !isDesktopMode
+                                    })
+                                    HudIconButton(Icons.Default.OpenInBrowser, if (isArabic) "خارجي" else "Browser", AccentGold, {
+                                        CustomTabsHelper.openInCustomTab(context, webViewRef?.url ?: args.url)
+                                    }, "player_external_browser_button")
+                                }
+                                HudIconButton(Icons.Default.Tune, if (isArabic) "تخطيط" else "Edit", if (isEditLayoutMode) AccentGold else Color.White, {
+                                    showVirtualGamepad = true
+                                    isEditLayoutMode = !isEditLayoutMode
+                                    persistPerGamePlayerState(showControls = true)
+                                    hudInteractionTick++
+                                }, "player_edit_layout_button")
+                                HudIconButton(Icons.Default.MoreHoriz, if (isArabic) "المزيد" else "More", AccentCyan, {
+                                    hudInteractionTick++
+                                    showMoreToolsDialog = true
+                                }, "player_more_button")
+                                HudIconButton(Icons.Default.VisibilityOff, if (isArabic) "إخفاء" else "Hide", Color.White, {
+                                    isHudVisible = false
+                                }, "player_hide_hud_button")
+                            }
+                        }
+                    }
 
-                if (!isHudVisible) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(CosmicBackground.copy(alpha = 0.65f))
-                            .clickable {
-                                isHudVisible = true
-                                hudInteractionTick++
+                    if (!isHudVisible) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    isHudVisible = true
+                                    hudInteractionTick++
+                                }
+                                .testTag("floating_show_hud_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(CosmicBackground.copy(alpha = 0.65f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = if (isArabic) "إظهار الأدوات" else "Show Controls",
+                                    tint = AccentCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (findInPageVisible && isOnlineSite) {
+                        FindInPageBar(
+                            isArabic = isArabic,
+                            query = findQuery,
+                            onQueryChange = {
+                                findQuery = it
+                                webViewRef?.findAllAsync(it)
                             },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = if (isArabic) "إظهار الأدوات" else "Show Controls",
-                            tint = AccentCyan,
-                            modifier = Modifier.size(20.dp)
+                            onNext = { webViewRef?.findNext(true) },
+                            onPrev = { webViewRef?.findNext(false) },
+                            onClose = {
+                                findInPageVisible = false
+                                webViewRef?.clearMatches()
+                            }
                         )
                     }
-                }
-
-                if (findInPageVisible && isOnlineSite) {
-                    FindInPageBar(
-                        isArabic = isArabic,
-                        query = findQuery,
-                        onQueryChange = {
-                            findQuery = it
-                            webViewRef?.findAllAsync(it)
-                        },
-                        onNext = { webViewRef?.findNext(true) },
-                        onPrev = { webViewRef?.findNext(false) },
-                        onClose = {
-                            findInPageVisible = false
-                            webViewRef?.clearMatches()
-                        }
-                    )
                 }
             }
         }
@@ -1054,16 +1381,32 @@ fun GamePlayerScreen(
             isOnlineSite = isOnlineSite,
             isMuted = isMuted,
             isRecording = isRecording,
+            showVirtualGamepad = showVirtualGamepad,
+            isToolbarLocked = isToolbarLocked,
+            isImmersiveCleanMode = isImmersiveCleanMode,
             controlMode = activeMode,
             speedMultiplier = speedMultiplier,
             videoFilter = videoFilter,
             aspectRatio = aspectRatio,
             tabCount = tabs.size,
             onDismiss = { showMoreToolsDialog = false },
+            onToggleVirtualControls = {
+                val nextVisible = !showVirtualGamepad
+                showVirtualGamepad = nextVisible
+                if (!nextVisible) isEditLayoutMode = false
+                persistPerGamePlayerState(showControls = nextVisible)
+            },
+            onToggleToolbarLock = {
+                if (isToolbarLocked) unlockToolbarAndShow() else lockToolbarAndHide(cleanMode = false)
+            },
+            onToggleImmersiveCleanMode = {
+                if (isImmersiveCleanMode) unlockToolbarAndShow() else lockToolbarAndHide(cleanMode = true)
+            },
             onToggleControlMode = {
                 val nextMode = if (activeMode == ControlMode.CONSOLE) ControlMode.PC else ControlMode.CONSOLE
                 activeMode = nextMode
                 showVirtualGamepad = true
+                persistPerGamePlayerState(showControls = true)
                 scope.launch {
                     val saved = viewModel.loadControlLayout(args.itemId, nextMode)
                     controlLayout = if (saved.mode == nextMode) saved else viewModel.controlLayoutRepository.defaultLayoutFor(args.itemId, nextMode)
@@ -1072,6 +1415,7 @@ fun GamePlayerScreen(
             onOpenLayoutEditor = {
                 showVirtualGamepad = true
                 isEditLayoutMode = true
+                persistPerGamePlayerState(showControls = true)
             },
             onOpenGamepadMapping = { showGamepadDialog = true },
             onCycleSpeed = {

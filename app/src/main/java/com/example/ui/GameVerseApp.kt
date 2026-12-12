@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -32,17 +33,31 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.model.GameSite
+import com.example.data.model.HardwareDeviceType
 import com.example.data.model.OfflineGame
 import com.example.ui.components.BottomNavTab
 import com.example.ui.components.GameVerseBottomBar
 import com.example.ui.components.ParentalPinDialog
+import com.example.ui.navigation.ConnectedDevicesRoute
+import com.example.ui.navigation.GamepadCenterRoute
+import com.example.ui.navigation.GamingModeRoute
+import com.example.ui.navigation.KeyboardMappingRoute
+import com.example.ui.navigation.MouseControlRoute
 import com.example.ui.navigation.PlayerLaunchArgs
+import com.example.ui.navigation.ProfilesRoute
 import com.example.ui.player.BrowserSecurityHelper
+import com.example.ui.player.CustomTabsHelper
 import com.example.ui.player.GamePlayerScreen
 import com.example.ui.screens.AiAssistantDialog
+import com.example.ui.screens.ConnectedDevicesScreen
 import com.example.ui.screens.FavoritesScreen
+import com.example.ui.screens.GamepadCenterScreen
+import com.example.ui.screens.GamingModeScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.KeyboardMappingScreen
+import com.example.ui.screens.MouseControlScreen
 import com.example.ui.screens.OfflineScreen
+import com.example.ui.screens.ProfilesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SitesScreen
 import com.example.ui.theme.AccentCyan
@@ -55,6 +70,7 @@ fun GameVerseApp(
     pendingShortcutLaunch: PlayerLaunchArgs? = null,
     onConsumeShortcutLaunch: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val sites by viewModel.sites.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
@@ -66,6 +82,10 @@ fun GameVerseApp(
     val totalPlaySeconds by viewModel.totalPlaySeconds.collectAsStateWithLifecycle()
     val offlineGames by viewModel.offlineGames.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedSiteCategory.collectAsStateWithLifecycle()
+    val selectedGenreTag by viewModel.selectedGenreTag.collectAsStateWithLifecycle()
+    val connectedDevices by viewModel.connectedDevices.collectAsStateWithLifecycle()
+    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+    val globalGamingMode by viewModel.globalGamingMode.collectAsStateWithLifecycle()
     val homeSearch by viewModel.homeSearchQuery.collectAsStateWithLifecycle()
     val sitesSearch by viewModel.sitesSearchQuery.collectAsStateWithLifecycle()
     val offlineSearch by viewModel.offlineSearchQuery.collectAsStateWithLifecycle()
@@ -85,6 +105,7 @@ fun GameVerseApp(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: BottomNavTab.HOME.route
+    val isMainTabRoute = BottomNavTab.entries.any { it.route == currentRoute }
 
     fun launchWithParentalGate(args: PlayerLaunchArgs) {
         if (args.itemType == "SITE" && settings.parentalLockEnabled) {
@@ -102,6 +123,18 @@ fun GameVerseApp(
     }
 
     fun launchSite(site: GameSite) {
+        if (site.openExternalBrowser && !settings.parentalLockEnabled) {
+            viewModel.recordPlaySession(
+                itemId = site.id,
+                itemType = "SITE",
+                title = site.name,
+                subtitle = if (isArabic) site.category.arabicLabel else site.category.englishLabel,
+                url = site.url,
+                durationSeconds = 1L
+            )
+            CustomTabsHelper.openInCustomTab(context, site.url)
+            return
+        }
         val subtitle = if (isArabic) site.category.arabicLabel else site.category.englishLabel
         launchWithParentalGate(
             PlayerLaunchArgs(
@@ -257,7 +290,14 @@ fun GameVerseApp(
                                             onOpenAiAssistant = {
                                                 viewModel.clearAiState()
                                                 showAiAssistantDialog = true
-                                            }
+                                            },
+                                            connectedDeviceCount = connectedDevices.size,
+                                            onOpenGamepadCenter = { navController.navigate(GamepadCenterRoute) },
+                                            onOpenKeyboardMapping = { navController.navigate(KeyboardMappingRoute) },
+                                            onOpenMouseControl = { navController.navigate(MouseControlRoute) },
+                                            onOpenConnectedDevices = { navController.navigate(ConnectedDevicesRoute) },
+                                            onOpenProfiles = { navController.navigate(ProfilesRoute) },
+                                            onOpenGamingMode = { navController.navigate(GamingModeRoute) }
                                         )
                                     }
 
@@ -266,11 +306,14 @@ fun GameVerseApp(
                                             isArabic = isArabic,
                                             sites = sites,
                                             favoriteIds = favoriteIds,
+                                            recentHistory = recentHistory,
                                             bookmarks = bookmarks,
                                             downloads = downloads,
                                             selectedCategory = selectedCategory,
+                                            selectedGenreTag = selectedGenreTag,
                                             searchQuery = sitesSearch,
                                             onSelectCategory = viewModel::selectSiteCategory,
+                                            onSelectGenreTag = viewModel::selectGenreTag,
                                             onSearchQueryChange = viewModel::setSitesSearchQuery,
                                             onPlaySite = ::launchSite,
                                             onPlayBookmarkUrl = { url ->
@@ -288,8 +331,37 @@ fun GameVerseApp(
                                             onDeleteBookmark = viewModel::deleteBookmark,
                                             onClearDownloads = viewModel::clearDownloads,
                                             onToggleFavorite = viewModel::toggleFavoriteSite,
-                                            onAddSite = viewModel::addSite,
-                                            onUpdateSite = viewModel::updateSite,
+                                            onPickCoverImage = viewModel::saveSiteCoverImage,
+                                            onAddSite = { draft ->
+                                                viewModel.addSite(
+                                                    name = draft.name,
+                                                    url = draft.url,
+                                                    category = draft.category,
+                                                    requiresPcControls = draft.requiresPcControls,
+                                                    descriptionAr = if (isArabic) draft.description else null,
+                                                    descriptionEn = if (!isArabic) draft.description else null,
+                                                    genreTags = draft.genreTags,
+                                                    iconSymbol = draft.iconSymbol,
+                                                    imageUri = draft.imageUri,
+                                                    customAccentColorHex = draft.customAccentColorHex,
+                                                    openExternalBrowser = draft.openExternalBrowser
+                                                )
+                                            },
+                                            onUpdateSite = { id, draft ->
+                                                viewModel.updateSite(
+                                                    id = id,
+                                                    name = draft.name,
+                                                    url = draft.url,
+                                                    category = draft.category,
+                                                    descriptionAr = if (isArabic) draft.description else null,
+                                                    descriptionEn = if (!isArabic) draft.description else null,
+                                                    genreTags = draft.genreTags,
+                                                    iconSymbol = draft.iconSymbol,
+                                                    imageUri = draft.imageUri,
+                                                    customAccentColorHex = draft.customAccentColorHex,
+                                                    openExternalBrowser = draft.openExternalBrowser
+                                                )
+                                            },
                                             onDeleteSite = viewModel::deleteSite
                                         )
                                     }
@@ -362,12 +434,91 @@ fun GameVerseApp(
                                                 viewModel.clearAiState()
                                                 showAiAssistantDialog = true
                                             },
+                                            onOpenGamepadCenter = { navController.navigate(GamepadCenterRoute) },
+                                            onOpenKeyboardMapping = { navController.navigate(KeyboardMappingRoute) },
+                                            onOpenMouseControl = { navController.navigate(MouseControlRoute) },
+                                            onOpenConnectedDevices = { navController.navigate(ConnectedDevicesRoute) },
+                                            onOpenProfiles = { navController.navigate(ProfilesRoute) },
+                                            onOpenGamingMode = { navController.navigate(GamingModeRoute) },
                                             onDismissStatusBanner = viewModel::clearStatusBanner
+                                        )
+                                    }
+
+                                    composable<GamepadCenterRoute> {
+                                        GamepadCenterScreen(
+                                            isArabic = isArabic,
+                                            connectedDevices = connectedDevices,
+                                            sites = sites,
+                                            viewModel = viewModel,
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+
+                                    composable<KeyboardMappingRoute> {
+                                        KeyboardMappingScreen(
+                                            isArabic = isArabic,
+                                            connectedDevices = connectedDevices,
+                                            sites = sites,
+                                            viewModel = viewModel,
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+
+                                    composable<MouseControlRoute> {
+                                        MouseControlScreen(
+                                            isArabic = isArabic,
+                                            connectedDevices = connectedDevices,
+                                            sites = sites,
+                                            viewModel = viewModel,
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+
+                                    composable<ConnectedDevicesRoute> {
+                                        ConnectedDevicesScreen(
+                                            isArabic = isArabic,
+                                            connectedDevices = connectedDevices,
+                                            disconnectAlertEnabled = settings.disconnectAlertEnabled,
+                                            onToggleDisconnectAlert = viewModel::setDisconnectAlertEnabled,
+                                            onRefreshDevices = viewModel::refreshConnectedDevices,
+                                            onTestDeviceType = { devType ->
+                                                when (devType) {
+                                                    HardwareDeviceType.GAMEPAD -> navController.navigate(GamepadCenterRoute)
+                                                    HardwareDeviceType.KEYBOARD -> navController.navigate(KeyboardMappingRoute)
+                                                    HardwareDeviceType.MOUSE -> navController.navigate(MouseControlRoute)
+                                                }
+                                            },
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+
+                                    composable<ProfilesRoute> {
+                                        ProfilesScreen(
+                                            isArabic = isArabic,
+                                            profiles = profiles,
+                                            activeProfileId = settings.activeProfileId,
+                                            sites = sites,
+                                            onActivateProfile = viewModel::activateProfile,
+                                            onSaveProfile = viewModel::saveProfile,
+                                            onCreateCustomProfile = viewModel::createCustomProfile,
+                                            onDeleteProfile = viewModel::deleteProfile,
+                                            onBindProfileToGame = viewModel::bindProfileToGame,
+                                            onBack = { navController.popBackStack() }
+                                        )
+                                    }
+
+                                    composable<GamingModeRoute> {
+                                        GamingModeScreen(
+                                            isArabic = isArabic,
+                                            globalGamingMode = globalGamingMode,
+                                            sites = sites,
+                                            viewModel = viewModel,
+                                            onBack = { navController.popBackStack() }
                                         )
                                     }
                                 }
 
-                                if (!useNavRail) {
+                                if (!useNavRail && isMainTabRoute) {
                                     GameVerseBottomBar(
                                         currentRoute = currentRoute,
                                         isArabic = isArabic,

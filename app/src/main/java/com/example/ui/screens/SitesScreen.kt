@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +30,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,12 +50,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,12 +67,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.DownloadRecordEntity
+import com.example.data.local.PlayHistoryEntity
+import com.example.data.model.GameGenreTag
 import com.example.data.model.GameSite
 import com.example.data.model.SiteCategory
 import com.example.ui.components.GameVerseSearchBar
+import com.example.ui.components.SiteEditorDraft
 import com.example.ui.components.SiteEditorDialog
 import com.example.ui.player.BookmarksListDialog
 import com.example.ui.player.BrowserSecurityHelper
+import com.example.ui.player.CustomTabsHelper
 import com.example.ui.player.DownloadsListDialog
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
@@ -71,25 +84,32 @@ import com.example.ui.theme.AccentGreen
 import com.example.ui.theme.AccentPink
 import com.example.ui.theme.CosmicBackground
 import com.example.ui.theme.PrimaryPurple
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun SitesScreen(
     isArabic: Boolean,
     sites: List<GameSite>,
     favoriteIds: Set<String>,
+    recentHistory: List<PlayHistoryEntity> = emptyList(),
     bookmarks: List<BookmarkEntity> = emptyList(),
     downloads: List<DownloadRecordEntity> = emptyList(),
     selectedCategory: SiteCategory?,
+    selectedGenreTag: GameGenreTag? = null,
     searchQuery: String,
     onSelectCategory: (SiteCategory?) -> Unit,
+    onSelectGenreTag: (GameGenreTag?) -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onPlaySite: (GameSite) -> Unit,
     onPlayBookmarkUrl: (String) -> Unit = {},
     onDeleteBookmark: (String) -> Unit = {},
     onClearDownloads: () -> Unit = {},
     onToggleFavorite: (GameSite) -> Unit,
-    onAddSite: (name: String, url: String, category: SiteCategory) -> Unit,
-    onUpdateSite: (id: String, name: String, url: String, category: SiteCategory) -> Unit,
+    onPickCoverImage: suspend (Uri) -> Result<String> = { Result.failure(IllegalStateException("Unavailable")) },
+    onAddSite: (SiteEditorDraft) -> Unit,
+    onUpdateSite: (id: String, draft: SiteEditorDraft) -> Unit,
     onDeleteSite: (id: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,36 +120,58 @@ fun SitesScreen(
     var showBookmarksDialog by remember { mutableStateOf(false) }
     var showDownloadsDialog by remember { mutableStateOf(false) }
 
-    val filteredSites = remember(sites, selectedCategory, searchQuery) {
+    val recentSites = remember(recentHistory, sites) {
+        recentHistory.filter { it.itemType == "SITE" }.take(8).map { hist ->
+            sites.firstOrNull { it.id == hist.itemId } ?: GameSite(
+                id = hist.itemId,
+                name = hist.title,
+                url = hist.url,
+                category = SiteCategory.BROWSER,
+                requiresPcControls = BrowserSecurityHelper.isPcGameSiteUrl(hist.url)
+            )
+        }
+    }
+
+    val filteredSites = remember(sites, selectedCategory, selectedGenreTag, searchQuery) {
         sites.filter { site ->
             val matchesCat = selectedCategory == null || site.category == selectedCategory
+            val matchesGenre = selectedGenreTag == null || site.genreTags.contains(selectedGenreTag)
             val matchesQuery = searchQuery.isBlank() ||
                 site.name.contains(searchQuery, ignoreCase = true) ||
                 site.url.contains(searchQuery, ignoreCase = true) ||
-                (site.descriptionAr?.contains(searchQuery, ignoreCase = true) == true)
-            matchesCat && matchesQuery
+                (site.descriptionAr?.contains(searchQuery, ignoreCase = true) == true) ||
+                (site.descriptionEn?.contains(searchQuery, ignoreCase = true) == true)
+            matchesCat && matchesGenre && matchesQuery
         }
     }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .widthIn(max = 760.dp),
+            .widthIn(max = 780.dp)
+            .testTag("sites_screen"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header row with title + Bookmarks + Downloads + Add Site button
+        // Header row: GAME WEBSITES + Bookmarks + Downloads + Add Site button
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (isArabic) "مواقع الألعاب" else "Game Sites",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "GAME WEBSITES",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = AccentCyan
+                    )
+                    Text(
+                        text = if (isArabic) "مكتبة مواقع الألعاب (${sites.size})" else "Online Game Sites (${sites.size})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -171,12 +213,69 @@ fun SitesScreen(
             GameVerseSearchBar(
                 query = searchQuery,
                 onQueryChange = onSearchQueryChange,
-                placeholder = if (isArabic) "ابحث في مواقع الألعاب..." else "Search sites...",
+                placeholder = if (isArabic) "ابحث في مواقع الألعاب أو التصنيفات..." else "Search websites or genres...",
                 testTag = "sites_search_input"
             )
         }
 
-        // Category filter chips
+        // Recently opened sites horizontal strip
+        if (recentSites.isNotEmpty() && searchQuery.isBlank()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = null, tint = AccentGold, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = if (isArabic) "المواقع المفتوحة مؤخراً" else "Recently Opened Sites",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = AccentGold
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(recentSites, key = { "recent_${it.id}" }) { site ->
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onPlaySite(site) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(site.accentColor()),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = site.initialLetter(),
+                                            color = CosmicBackground,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = site.name,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Platform category filter chips
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
@@ -205,6 +304,37 @@ fun SitesScreen(
             }
         }
 
+        // 15 Genre Tags filter strip
+        item {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.testTag("genre_filter_row")
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedGenreTag == null,
+                        onClick = { onSelectGenreTag(null) },
+                        label = { Text(if (isArabic) "كل التصنيفات" else "All Genres") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryPurple,
+                            selectedLabelColor = Color.White
+                        )
+                    )
+                }
+                items(GameGenreTag.entries) { tag ->
+                    FilterChip(
+                        selected = selectedGenreTag == tag,
+                        onClick = { onSelectGenreTag(if (selectedGenreTag == tag) null else tag) },
+                        label = { Text(if (isArabic) tag.arabicLabel else tag.englishLabel) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = tag.color(),
+                            selectedLabelColor = CosmicBackground
+                        )
+                    )
+                }
+            }
+        }
+
         if (filteredSites.isEmpty()) {
             item {
                 Surface(
@@ -213,7 +343,7 @@ fun SitesScreen(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = if (isArabic) "لا توجد مواقع في هذا القسم" else "No sites match this filter",
+                        text = if (isArabic) "لا توجد مواقع مطابقة للتصفية الحالية" else "No sites match this filter",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(24.dp)
@@ -227,6 +357,7 @@ fun SitesScreen(
                     isArabic = isArabic,
                     isFavorite = favoriteIds.contains(site.id),
                     onPlay = { onPlaySite(site) },
+                    onOpenExternal = { CustomTabsHelper.openInCustomTab(context, site.url) },
                     onToggleFavorite = { onToggleFavorite(site) },
                     onEdit = { editingSite = site },
                     onPinShortcut = {
@@ -269,9 +400,10 @@ fun SitesScreen(
         SiteEditorDialog(
             initialSite = null,
             isArabic = isArabic,
+            onPickCoverImage = onPickCoverImage,
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, url, cat ->
-                onAddSite(name, url, cat)
+            onConfirm = { draft ->
+                onAddSite(draft)
                 showAddDialog = false
             }
         )
@@ -281,9 +413,10 @@ fun SitesScreen(
         SiteEditorDialog(
             initialSite = site,
             isArabic = isArabic,
+            onPickCoverImage = onPickCoverImage,
             onDismiss = { editingSite = null },
-            onConfirm = { name, url, cat ->
-                onUpdateSite(site.id, name, url, cat)
+            onConfirm = { draft ->
+                onUpdateSite(site.id, draft)
                 editingSite = null
             }
         )
@@ -326,12 +459,24 @@ private fun SiteListCard(
     isArabic: Boolean,
     isFavorite: Boolean,
     onPlay: () -> Unit,
+    onOpenExternal: () -> Unit,
     onToggleFavorite: () -> Unit,
     onEdit: () -> Unit,
     onPinShortcut: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+
+    val coverBitmap by produceState<Bitmap?>(initialValue = null, site.imageUri) {
+        value = site.imageUri?.let { path ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(path)
+                    if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                }.getOrNull()
+            }
+        }
+    }
 
     Surface(
         modifier = Modifier
@@ -351,22 +496,31 @@ private fun SiteListCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(site.accentColor()),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = site.initialLetter(),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 22.sp
-                    ),
-                    color = CosmicBackground
-                )
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap!!.asImageBitmap(),
+                        contentDescription = site.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = site.initialLetter(),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 22.sp
+                        ),
+                        color = CosmicBackground
+                    )
+                }
             }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -392,6 +546,14 @@ private fun SiteListCard(
                             )
                         }
                     }
+                    if (site.openExternalBrowser) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInBrowser,
+                            contentDescription = "External Browser",
+                            tint = AccentCyan,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
                 val desc = if (isArabic) site.descriptionAr else site.descriptionEn
                 Text(
@@ -401,6 +563,24 @@ private fun SiteListCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (site.genreTags.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        site.genreTags.take(3).forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = tag.color().copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = if (isArabic) tag.arabicLabel else tag.englishLabel,
+                                    color = tag.color(),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(40.dp)) {
@@ -421,13 +601,18 @@ private fun SiteListCard(
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (isArabic) "تعديل" else "Edit") },
+                        text = { Text(if (isArabic) "تعديل وتخصيص" else "Edit & Customize") },
                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                         onClick = { menuExpanded = false; onEdit() }
                     )
                     DropdownMenuItem(
+                        text = { Text(if (isArabic) "فتح في المتصفح الخارجي" else "Open in External Browser") },
+                        leadingIcon = { Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = AccentCyan) },
+                        onClick = { menuExpanded = false; onOpenExternal() }
+                    )
+                    DropdownMenuItem(
                         text = { Text(if (isArabic) "تثبيت اختصار" else "Pin Shortcut") },
-                        leadingIcon = { Icon(Icons.Default.AddToHomeScreen, contentDescription = null, tint = AccentCyan) },
+                        leadingIcon = { Icon(Icons.Default.AddToHomeScreen, contentDescription = null, tint = AccentGold) },
                         onClick = { menuExpanded = false; onPinShortcut() }
                     )
                     DropdownMenuItem(

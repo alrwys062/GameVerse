@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import android.view.KeyEvent
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
@@ -34,14 +35,22 @@ data class GameSite(
     val requiresPcControls: Boolean = false,
     val descriptionAr: String? = null,
     val descriptionEn: String? = null,
-    val featuredBadge: String? = null
+    val featuredBadge: String? = null,
+    val genreTags: List<GameGenreTag> = emptyList(),
+    val iconSymbol: String? = null,
+    val imageUri: String? = null,
+    val customAccentColorHex: Long? = null,
+    val openExternalBrowser: Boolean = false
 ) {
     fun initialLetter(): String {
+        val customIcon = iconSymbol?.trim()
+        if (!customIcon.isNullOrEmpty()) return customIcon.take(2)
         val clean = name.trim()
         return if (clean.isNotEmpty()) clean.first().toString() else "G"
     }
 
     fun accentColor(): Color {
+        customAccentColorHex?.let { return Color(it) }
         val palette = listOf(AccentCyan, AccentPink, AccentGold, PrimaryPurple, AccentOrange, AccentGreen)
         val index = kotlin.math.abs(id.hashCode()) % palette.size
         return palette[index]
@@ -169,7 +178,10 @@ data class TouchControlConfig(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val scale: Float = 1f,
-    val alpha: Float = 0.85f
+    val alpha: Float = 0.85f,
+    val colorHex: Long? = null,
+    val shape: ButtonShape? = null,
+    val visible: Boolean = true
 )
 
 @Serializable
@@ -178,7 +190,14 @@ data class GameControlLayout(
     val mode: ControlMode = ControlMode.CONSOLE,
     val buttons: List<TouchControlConfig> = emptyList(),
     val globalScale: Float = 1f,
-    val globalAlpha: Float = 0.88f
+    val globalAlpha: Float = 0.88f,
+    val preset: LayoutPreset = LayoutPreset.CLASSIC_GAMEPAD,
+    val buttonSpacing: Float = 1.0f,
+    val joystickScale: Float = 1.0f,
+    val moveSensitivity: Float = 1.0f,
+    val aimSensitivity: Float = 1.2f,
+    val defaultShape: ButtonShape = ButtonShape.CIRCLE,
+    val isLayoutLocked: Boolean = false
 )
 
 @Serializable
@@ -197,18 +216,28 @@ data class GamepadProfile(
     val rightStickAsMouse: Boolean = false,
     val deadzone: Float = 0.15f,
     val sensitivity: Float = 1.0f,
+    val multiControllerEnabled: Boolean = true,
+    val calibration: StickCalibration = StickCalibration(),
     val bindings: List<GamepadBinding> = defaultGamepadBindings()
 )
 
 fun defaultGamepadBindings(): List<GamepadBinding> = listOf(
-    GamepadBinding("A", android.view.KeyEvent.KEYCODE_SPACE, " ", "Space", "NONE"),
-    GamepadBinding("B", android.view.KeyEvent.KEYCODE_X, "x", "KeyX", "NONE"),
-    GamepadBinding("X", android.view.KeyEvent.KEYCODE_Z, "z", "KeyZ", "NONE"),
-    GamepadBinding("Y", android.view.KeyEvent.KEYCODE_R, "r", "KeyR", "NONE"),
-    GamepadBinding("L1", android.view.KeyEvent.KEYCODE_Q, "q", "KeyQ", "RIGHT_CLICK"),
-    GamepadBinding("R1", android.view.KeyEvent.KEYCODE_E, "e", "KeyE", "LEFT_CLICK"),
-    GamepadBinding("START", android.view.KeyEvent.KEYCODE_ENTER, "Enter", "Enter", "NONE"),
-    GamepadBinding("SELECT", android.view.KeyEvent.KEYCODE_TAB, "Tab", "Tab", "NONE")
+    GamepadBinding("A", KeyEvent.KEYCODE_SPACE, " ", "Space", "NONE"),
+    GamepadBinding("B", KeyEvent.KEYCODE_X, "x", "KeyX", "NONE"),
+    GamepadBinding("X", KeyEvent.KEYCODE_Z, "z", "KeyZ", "NONE"),
+    GamepadBinding("Y", KeyEvent.KEYCODE_R, "r", "KeyR", "NONE"),
+    GamepadBinding("L1", KeyEvent.KEYCODE_Q, "q", "KeyQ", "RIGHT_CLICK"),
+    GamepadBinding("R1", KeyEvent.KEYCODE_E, "e", "KeyE", "LEFT_CLICK"),
+    GamepadBinding("L2", KeyEvent.KEYCODE_CTRL_LEFT, "Control", "ControlLeft", "RIGHT_CLICK"),
+    GamepadBinding("R2", KeyEvent.KEYCODE_F, "f", "KeyF", "LEFT_CLICK"),
+    GamepadBinding("L3", KeyEvent.KEYCODE_SHIFT_LEFT, "Shift", "ShiftLeft", "NONE"),
+    GamepadBinding("R3", KeyEvent.KEYCODE_C, "c", "KeyC", "NONE"),
+    GamepadBinding("START", KeyEvent.KEYCODE_ENTER, "Enter", "Enter", "NONE"),
+    GamepadBinding("SELECT", KeyEvent.KEYCODE_TAB, "Tab", "Tab", "NONE"),
+    GamepadBinding("DPAD_UP", KeyEvent.KEYCODE_DPAD_UP, "ArrowUp", "ArrowUp", "NONE"),
+    GamepadBinding("DPAD_DOWN", KeyEvent.KEYCODE_DPAD_DOWN, "ArrowDown", "ArrowDown", "NONE"),
+    GamepadBinding("DPAD_LEFT", KeyEvent.KEYCODE_DPAD_LEFT, "ArrowLeft", "ArrowLeft", "NONE"),
+    GamepadBinding("DPAD_RIGHT", KeyEvent.KEYCODE_DPAD_RIGHT, "ArrowRight", "ArrowRight", "NONE")
 )
 
 @Serializable
@@ -217,7 +246,12 @@ data class SiteOverrideSettings(
     val desktopMode: Boolean? = null,
     val muted: Boolean = false,
     val orientation: String = "AUTO", // "AUTO", "LANDSCAPE", "PORTRAIT"
-    val controlMode: String = "AUTO"  // "AUTO", "CONSOLE", "PC"
+    val controlMode: String = "AUTO", // "AUTO", "CONSOLE", "PC"
+    val toolbarLocked: Boolean = false,
+    val showVirtualControls: Boolean? = null,
+    val immersiveCleanMode: Boolean = false,
+    val assignedProfileId: String? = null,
+    val gamingMode: GamingModeConfig? = null
 )
 
 @Serializable
@@ -250,5 +284,8 @@ data class AppSettings(
     val performanceQuality: String = PerformanceQuality.BALANCED.name,
     val videoFilter: String = VideoFilterMode.NONE.name,
     val aspectRatio: String = AspectRatioMode.FIT.name,
-    val soundEnabled: Boolean = true
+    val soundEnabled: Boolean = true,
+    // Active Profile & External Devices
+    val activeProfileId: String = "profile_gamepad_pro",
+    val disconnectAlertEnabled: Boolean = true
 )

@@ -3,7 +3,6 @@ package com.example.ui.player
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GamepadProfile
+import com.example.data.model.StickCalibration
+import com.example.data.model.defaultGamepadBindings
 import com.example.data.repository.ControlLayoutRepository
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
@@ -70,6 +72,7 @@ fun GamepadMappingDialog(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    var draftProfile by remember(profile.gameId) { mutableStateOf(profile) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -77,7 +80,7 @@ fun GamepadMappingDialog(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val res = controlLayoutRepository.exportGamepadProfileToUri(profile, uri)
+                val res = controlLayoutRepository.exportGamepadProfileToUri(draftProfile, uri)
                 statusMsg = res.fold(
                     onSuccess = { if (isArabic) "تم تصدير ملف التعيين" else "Profile exported" },
                     onFailure = { it.localizedMessage }
@@ -91,9 +94,10 @@ fun GamepadMappingDialog(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val res = controlLayoutRepository.importGamepadProfileFromUri(profile.gameId, uri)
+                val res = controlLayoutRepository.importGamepadProfileFromUri(draftProfile.gameId, uri)
                 res.fold(
                     onSuccess = {
+                        draftProfile = it
                         onUpdateProfile(it)
                         statusMsg = if (isArabic) "تم استيراد ملف التعيين" else "Profile imported"
                     },
@@ -113,7 +117,7 @@ fun GamepadMappingDialog(
             ) {
                 Icon(Icons.Default.Gamepad, contentDescription = null, tint = AccentCyan)
                 Text(
-                    text = if (isArabic) "إعداد وتعيين يد التحكم" else "Gamepad Mapping & Tester",
+                    text = if (isArabic) "تخصيص ومعاينة يد التحكم" else "Gamepad Remap & Preview",
                     style = MaterialTheme.typography.titleLarge
                 )
             }
@@ -122,10 +126,9 @@ fun GamepadMappingDialog(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp),
+                    .height(430.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Connected Controllers & Live Tester
                 item {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -141,33 +144,69 @@ fun GamepadMappingDialog(
                                 text = if (connectedPads.isEmpty()) {
                                     if (isArabic) "لا توجد يد متصلة حالياً (بلوتوث / USB)" else "No controller connected (Bluetooth / USB)"
                                 } else {
-                                    (if (isArabic) "متصل: " else "Connected: ") + connectedPads.joinToString { it.name }
+                                    connectedPads.joinToString("\n") { pad ->
+                                        val bat = pad.batteryPercent?.let { " • 🔋$it%" } ?: ""
+                                        "• ${pad.name} (${pad.brandHint} • ${if (isArabic) pad.transport.arabicLabel else pad.transport.englishLabel}$bat)"
+                                    }
                                 },
                                 color = if (connectedPads.isEmpty()) AccentGold else AccentGreen,
                                 style = MaterialTheme.typography.labelLarge
                             )
                             Text(
                                 text = String.format(
-                                    "L-Stick: (%.2f, %.2f) | R-Stick: (%.2f, %.2f)",
-                                    liveState.leftX, liveState.leftY, liveState.rightX, liveState.rightY
+                                    "L: (%.2f, %.2f) | R: (%.2f, %.2f) | L2: %.2f R2: %.2f",
+                                    liveState.leftX, liveState.leftY, liveState.rightX, liveState.rightY,
+                                    liveState.l2Value, liveState.r2Value
                                 ),
                                 color = AccentCyan,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodySmall
                             )
                             Text(
                                 text = if (liveState.pressedButtons.isEmpty()) {
-                                    if (isArabic) "اضغط أي زر على اليد لاختباره..." else "Press any button on controller to test..."
+                                    if (isArabic) "اضغط أي زر على اليد لاختباره..." else "Press any controller button to test..."
                                 } else {
                                     (if (isArabic) "أزرار مضغوطة: " else "Pressed: ") + liveState.pressedButtons.joinToString(", ")
                                 },
                                 color = Color.White,
                                 style = MaterialTheme.typography.bodyMedium
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        draftProfile = draftProfile.copy(
+                                            calibration = StickCalibration(
+                                                leftCenterX = liveState.rawLeftX,
+                                                leftCenterY = liveState.rawLeftY,
+                                                rightCenterX = liveState.rawRightX,
+                                                rightCenterY = liveState.rawRightY,
+                                                invertRightY = draftProfile.calibration.invertRightY
+                                            )
+                                        )
+                                        statusMsg = if (isArabic) "تمت معايرة مركز العصا في المعاينة" else "Stick center calibrated in preview"
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (isArabic) "معايرة المركز" else "Calibrate Center")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        draftProfile = GamepadProfile(
+                                            gameId = draftProfile.gameId,
+                                            bindings = defaultGamepadBindings()
+                                        )
+                                        statusMsg = if (isArabic) "تمت استعادة التعيين الافتراضي (اضغط حفظ)" else "Defaults loaded (tap Save)"
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (isArabic) "افتراضي" else "Reset")
+                                }
+                            }
                         }
                     }
                 }
 
-                // Stick mapping toggles
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -179,8 +218,8 @@ fun GamepadMappingDialog(
                             modifier = Modifier.weight(1f)
                         )
                         Switch(
-                            checked = profile.leftStickAsWasd,
-                            onCheckedChange = { onUpdateProfile(profile.copy(leftStickAsWasd = it)) }
+                            checked = draftProfile.leftStickAsWasd,
+                            onCheckedChange = { draftProfile = draftProfile.copy(leftStickAsWasd = it) }
                         )
                     }
                 }
@@ -195,46 +234,61 @@ fun GamepadMappingDialog(
                             modifier = Modifier.weight(1f)
                         )
                         Switch(
-                            checked = profile.rightStickAsMouse,
-                            onCheckedChange = { onUpdateProfile(profile.copy(rightStickAsMouse = it)) }
+                            checked = draftProfile.rightStickAsMouse,
+                            onCheckedChange = { draftProfile = draftProfile.copy(rightStickAsMouse = it) }
+                        )
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isArabic) "دعم تعدد وحدات التحكم" else "Multi-Controller Support",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = draftProfile.multiControllerEnabled,
+                            onCheckedChange = { draftProfile = draftProfile.copy(multiControllerEnabled = it) }
                         )
                     }
                 }
 
-                // Deadzone & Sensitivity
                 item {
                     Column {
                         Text(
                             text = (if (isArabic) "المنطقة الميتة (Deadzone): " else "Deadzone: ") +
-                                String.format("%.2f", profile.deadzone),
+                                String.format("%.2f", draftProfile.deadzone),
                             style = MaterialTheme.typography.labelMedium
                         )
                         Slider(
-                            value = profile.deadzone,
-                            onValueChange = { onUpdateProfile(profile.copy(deadzone = it)) },
-                            valueRange = 0.05f..0.40f,
+                            value = draftProfile.deadzone,
+                            onValueChange = { draftProfile = draftProfile.copy(deadzone = it) },
+                            valueRange = 0.02f..0.45f,
                             colors = SliderDefaults.colors(thumbColor = AccentCyan, activeTrackColor = PrimaryPurple)
                         )
                         Text(
                             text = (if (isArabic) "حساسية العصا: " else "Stick Sensitivity: ") +
-                                String.format("%.1fx", profile.sensitivity),
+                                String.format("%.1fx", draftProfile.sensitivity),
                             style = MaterialTheme.typography.labelMedium
                         )
                         Slider(
-                            value = profile.sensitivity,
-                            onValueChange = { onUpdateProfile(profile.copy(sensitivity = it)) },
-                            valueRange = 0.5f..2.5f,
+                            value = draftProfile.sensitivity,
+                            onValueChange = { draftProfile = draftProfile.copy(sensitivity = it) },
+                            valueRange = 0.4f..2.8f,
                             colors = SliderDefaults.colors(thumbColor = AccentGold, activeTrackColor = PrimaryPurple)
                         )
                     }
                 }
 
-                // Per-button mapping
-                items(profile.bindings, key = { it.gamepadButtonName }) { binding ->
+                items(draftProfile.bindings, key = { it.gamepadButtonName }) { binding ->
                     var menuOpen by remember { mutableStateOf(false) }
+                    val isLivePressed = liveState.pressedButtons.contains(binding.gamepadButtonName)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = CosmicBackground
+                        color = if (isLivePressed) AccentGreen.copy(alpha = 0.25f) else CosmicBackground
                     ) {
                         Row(
                             modifier = Modifier
@@ -246,10 +300,14 @@ fun GamepadMappingDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(PrimaryPurple)
+                                    .background(if (isLivePressed) AccentGreen else PrimaryPurple)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Text(binding.gamepadButtonName, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(
+                                    binding.gamepadButtonName,
+                                    color = if (isLivePressed) CosmicBackground else Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             Box {
                                 TextButton(onClick = { menuOpen = true }) {
@@ -272,7 +330,7 @@ fun GamepadMappingDialog(
                                                     "MOUSE_RIGHT" -> "RIGHT_CLICK"
                                                     else -> "NONE"
                                                 }
-                                                val updatedBindings = profile.bindings.map {
+                                                val updatedBindings = draftProfile.bindings.map {
                                                     if (it.gamepadButtonName == binding.gamepadButtonName) {
                                                         it.copy(
                                                             targetAndroidKeyCode = opt.androidKeyCode,
@@ -282,7 +340,7 @@ fun GamepadMappingDialog(
                                                         )
                                                     } else it
                                                 }
-                                                onUpdateProfile(profile.copy(bindings = updatedBindings))
+                                                draftProfile = draftProfile.copy(bindings = updatedBindings)
                                             }
                                         )
                                     }
@@ -292,7 +350,6 @@ fun GamepadMappingDialog(
                     }
                 }
 
-                // Import / Export buttons
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -326,10 +383,18 @@ fun GamepadMappingDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
+                onClick = {
+                    onUpdateProfile(draftProfile)
+                    onDismiss()
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)
             ) {
-                Text(if (isArabic) "تم" else "Done")
+                Text(if (isArabic) "حفظ وتطبيق" else "Save & Apply")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isArabic) "إلغاء" else "Cancel")
             }
         }
     )

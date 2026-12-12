@@ -51,6 +51,8 @@ class SettingsDataStore(private val context: Context) {
         val VIDEO_FILTER = stringPreferencesKey("video_filter")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+        val DISCONNECT_ALERT_ENABLED = booleanPreferencesKey("disconnect_alert_enabled")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -79,7 +81,9 @@ class SettingsDataStore(private val context: Context) {
             performanceQuality = prefs[Keys.PERFORMANCE_QUALITY] ?: PerformanceQuality.BALANCED.name,
             videoFilter = prefs[Keys.VIDEO_FILTER] ?: VideoFilterMode.NONE.name,
             aspectRatio = prefs[Keys.ASPECT_RATIO] ?: AspectRatioMode.FIT.name,
-            soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true
+            soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+            activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID] ?: "profile_gamepad_pro",
+            disconnectAlertEnabled = prefs[Keys.DISCONNECT_ALERT_ENABLED] ?: true
         )
     }
 
@@ -110,6 +114,8 @@ class SettingsDataStore(private val context: Context) {
             p[Keys.VIDEO_FILTER] = s.videoFilter
             p[Keys.ASPECT_RATIO] = s.aspectRatio
             p[Keys.SOUND_ENABLED] = s.soundEnabled
+            p[Keys.ACTIVE_PROFILE_ID] = s.activeProfileId
+            p[Keys.DISCONNECT_ALERT_ENABLED] = s.disconnectAlertEnabled
         }
     }
 
@@ -140,6 +146,8 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setVideoFilter(filter: String) { context.dataStore.edit { it[Keys.VIDEO_FILTER] = filter } }
     suspend fun setAspectRatio(ratio: String) { context.dataStore.edit { it[Keys.ASPECT_RATIO] = ratio } }
     suspend fun setSoundEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.SOUND_ENABLED] = enabled } }
+    suspend fun setActiveProfileId(profileId: String) { context.dataStore.edit { it[Keys.ACTIVE_PROFILE_ID] = profileId } }
+    suspend fun setDisconnectAlertEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.DISCONNECT_ALERT_ENABLED] = enabled } }
 
     suspend fun enableParentalLock(pin: String) {
         val hash = hashPin(pin)

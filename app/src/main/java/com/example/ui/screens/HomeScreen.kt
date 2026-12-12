@@ -23,7 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BluetoothConnected
+import androidx.compose.material.icons.filled.FilterCenterFocus
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -72,6 +78,13 @@ fun HomeScreen(
     onPlayOffline: (OfflineGame) -> Unit,
     onPlayHistoryItem: (PlayHistoryEntity) -> Unit,
     onOpenAiAssistant: () -> Unit = {},
+    connectedDeviceCount: Int = 0,
+    onOpenGamepadCenter: () -> Unit = {},
+    onOpenKeyboardMapping: () -> Unit = {},
+    onOpenMouseControl: () -> Unit = {},
+    onOpenConnectedDevices: () -> Unit = {},
+    onOpenProfiles: () -> Unit = {},
+    onOpenGamingMode: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val filteredSites = remember(searchQuery, sites) {
@@ -359,6 +372,86 @@ fun HomeScreen(
                 }
             }
 
+            // Gaming Control & External Hardware Hub
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isArabic) "مركز التحكم والأجهزة" else "Control & Devices Hub",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (connectedDeviceCount > 0) com.example.ui.theme.AccentGreen.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onOpenConnectedDevices() }
+                        ) {
+                            Text(
+                                text = if (isArabic) "$connectedDeviceCount أجهزة متصلة" else "$connectedDeviceCount Connected",
+                                color = if (connectedDeviceCount > 0) com.example.ui.theme.AccentGreen else AccentCyan,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ControlHubQuickTile(
+                            title = if (isArabic) "مركز Gamepad" else "Gamepad Center",
+                            icon = Icons.Default.Gamepad,
+                            accent = com.example.ui.theme.AccentGreen,
+                            onClick = onOpenGamepadCenter,
+                            modifier = Modifier.weight(1f).testTag("home_hub_gamepad")
+                        )
+                        ControlHubQuickTile(
+                            title = if (isArabic) "الكيبورد" else "Keyboard",
+                            icon = Icons.Default.Keyboard,
+                            accent = AccentCyan,
+                            onClick = onOpenKeyboardMapping,
+                            modifier = Modifier.weight(1f).testTag("home_hub_keyboard")
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ControlHubQuickTile(
+                            title = if (isArabic) "الماوس FPS" else "Mouse Control",
+                            icon = Icons.Default.Mouse,
+                            accent = PrimaryPurple,
+                            onClick = onOpenMouseControl,
+                            modifier = Modifier.weight(1f).testTag("home_hub_mouse")
+                        )
+                        ControlHubQuickTile(
+                            title = if (isArabic) "الأجهزة المتصلة" else "Devices",
+                            icon = Icons.Default.BluetoothConnected,
+                            accent = AccentGold,
+                            onClick = onOpenConnectedDevices,
+                            modifier = Modifier.weight(1f).testTag("home_hub_devices")
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ControlHubQuickTile(
+                            title = if (isArabic) "البروفايلات" else "Profiles",
+                            icon = Icons.Default.Tune,
+                            accent = com.example.ui.theme.AccentPink,
+                            onClick = onOpenProfiles,
+                            modifier = Modifier.weight(1f).testTag("home_hub_profiles")
+                        )
+                        ControlHubQuickTile(
+                            title = if (isArabic) "وضع اللعب" else "Gaming Mode",
+                            icon = Icons.Default.FilterCenterFocus,
+                            accent = com.example.ui.theme.AccentGreen,
+                            onClick = onOpenGamingMode,
+                            modifier = Modifier.weight(1f).testTag("home_hub_gaming_mode")
+                        )
+                    }
+                }
+            }
+
             // 2-Column Categories Grid matching mockup
             item {
                 val rows = defaultHomeCategories.chunked(2)
@@ -618,6 +711,48 @@ private fun HomeQuickResultRow(
             ) {
                 Text(text = playLabel, style = MaterialTheme.typography.labelLarge)
             }
+        }
+    }
+}
+
+@Composable
+private fun ControlHubQuickTile(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
