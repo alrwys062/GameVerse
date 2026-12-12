@@ -37,7 +37,9 @@ import com.example.ui.components.BottomNavTab
 import com.example.ui.components.GameVerseBottomBar
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.navigation.PlayerLaunchArgs
+import com.example.ui.player.BrowserSecurityHelper
 import com.example.ui.player.GamePlayerScreen
+import com.example.ui.screens.AiAssistantDialog
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.OfflineScreen
@@ -48,11 +50,17 @@ import com.example.ui.theme.GameVerseTheme
 import com.example.ui.viewmodel.GameVerseViewModel
 
 @Composable
-fun GameVerseApp(viewModel: GameVerseViewModel) {
+fun GameVerseApp(
+    viewModel: GameVerseViewModel,
+    pendingShortcutLaunch: PlayerLaunchArgs? = null,
+    onConsumeShortcutLaunch: () -> Unit = {}
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val sites by viewModel.sites.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val recentHistory by viewModel.recentHistory.collectAsStateWithLifecycle()
     val fullHistory by viewModel.fullHistory.collectAsStateWithLifecycle()
     val totalPlaySeconds by viewModel.totalPlaySeconds.collectAsStateWithLifecycle()
@@ -64,12 +72,15 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
+    val hasGeminiKey by viewModel.hasGeminiKey.collectAsStateWithLifecycle()
+    val aiState by viewModel.aiState.collectAsStateWithLifecycle()
 
     val isArabic = settings.isArabicRtl
     val layoutDirection = if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     var pendingPlayerLaunch by remember { mutableStateOf<PlayerLaunchArgs?>(null) }
     var activePlayerLaunch by remember { mutableStateOf<PlayerLaunchArgs?>(null) }
+    var showAiAssistantDialog by remember { mutableStateOf(false) }
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -83,6 +94,13 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(pendingShortcutLaunch) {
+        if (pendingShortcutLaunch != null) {
+            launchWithParentalGate(pendingShortcutLaunch)
+            onConsumeShortcutLaunch()
+        }
+    }
+
     fun launchSite(site: GameSite) {
         val subtitle = if (isArabic) site.category.arabicLabel else site.category.englishLabel
         launchWithParentalGate(
@@ -91,7 +109,8 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
                 itemType = "SITE",
                 title = site.name,
                 subtitle = subtitle,
-                url = site.url
+                url = site.url,
+                requiresPcControls = site.requiresPcControls
             )
         )
     }
@@ -125,6 +144,9 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
                 GamePlayerScreen(
                     args = activePlayer,
                     settings = settings,
+                    viewModel = viewModel,
+                    bookmarks = bookmarks,
+                    downloads = downloads,
                     onExit = { elapsedSeconds ->
                         viewModel.recordPlaySession(
                             itemId = activePlayer.itemId,
@@ -227,9 +249,14 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
                                                         itemType = item.itemType,
                                                         title = item.title,
                                                         subtitle = item.subtitle,
-                                                        url = item.url
+                                                        url = item.url,
+                                                        requiresPcControls = BrowserSecurityHelper.isPcGameSiteUrl(item.url)
                                                     )
                                                 )
+                                            },
+                                            onOpenAiAssistant = {
+                                                viewModel.clearAiState()
+                                                showAiAssistantDialog = true
                                             }
                                         )
                                     }
@@ -239,11 +266,27 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
                                             isArabic = isArabic,
                                             sites = sites,
                                             favoriteIds = favoriteIds,
+                                            bookmarks = bookmarks,
+                                            downloads = downloads,
                                             selectedCategory = selectedCategory,
                                             searchQuery = sitesSearch,
                                             onSelectCategory = viewModel::selectSiteCategory,
                                             onSearchQueryChange = viewModel::setSitesSearchQuery,
                                             onPlaySite = ::launchSite,
+                                            onPlayBookmarkUrl = { url ->
+                                                launchWithParentalGate(
+                                                    PlayerLaunchArgs(
+                                                        itemId = "bm_${url.hashCode()}",
+                                                        itemType = "SITE",
+                                                        title = url.substringAfter("://").substringBefore("/"),
+                                                        subtitle = if (isArabic) "إشارة مرجعية" else "Bookmark",
+                                                        url = url,
+                                                        requiresPcControls = BrowserSecurityHelper.isPcGameSiteUrl(url)
+                                                    )
+                                                )
+                                            },
+                                            onDeleteBookmark = viewModel::deleteBookmark,
+                                            onClearDownloads = viewModel::clearDownloads,
                                             onToggleFavorite = viewModel::toggleFavoriteSite,
                                             onAddSite = viewModel::addSite,
                                             onUpdateSite = viewModel::updateSite,
@@ -311,20 +354,14 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
                                     composable(BottomNavTab.SETTINGS.route) {
                                         SettingsScreen(
                                             settings = settings,
+                                            hasGeminiKey = hasGeminiKey,
                                             cacheSizeBytes = cacheSizeBytes,
                                             statusBanner = statusBanner,
-                                            onRefreshCacheSize = viewModel::refreshCacheSize,
-                                            onToggleDarkMode = viewModel::setDarkMode,
-                                            onToggleArabicRtl = viewModel::setArabicRtl,
-                                            onToggleKeepScreenOn = viewModel::setKeepScreenOn,
-                                            onToggleAutoRotate = viewModel::setAutoRotateInPlayer,
-                                            onToggleBlockPopups = viewModel::setBlockPopups,
-                                            onToggleDefaultDesktopMode = viewModel::setDefaultDesktopMode,
-                                            onEnableParentalLock = viewModel::enableParentalLock,
-                                            onDisableParentalLock = viewModel::disableParentalLock,
-                                            onVerifyPin = viewModel::verifyParentalPin,
-                                            onClearCache = viewModel::clearCache,
-                                            onResetDefaultSites = viewModel::resetDefaultSites,
+                                            viewModel = viewModel,
+                                            onOpenAiAssistant = {
+                                                viewModel.clearAiState()
+                                                showAiAssistantDialog = true
+                                            },
                                             onDismissStatusBanner = viewModel::clearStatusBanner
                                         )
                                     }
@@ -355,6 +392,23 @@ fun GameVerseApp(viewModel: GameVerseViewModel) {
                                 }
                                 ok
                             }
+                        )
+                    }
+
+                    if (showAiAssistantDialog) {
+                        AiAssistantDialog(
+                            isArabic = isArabic,
+                            hasGeminiKey = hasGeminiKey,
+                            aiState = aiState,
+                            onRecommend = viewModel::aiRecommendGames,
+                            onSmartSearch = viewModel::aiSmartSearch,
+                            onExplainControls = { game -> viewModel.aiExplainGameControls(game, "GameVerse") },
+                            onTroubleshoot = { issue -> viewModel.aiTroubleshoot(issue, "General GameVerse Player") },
+                            onApplyPreset = { mode ->
+                                viewModel.setDefaultControlMode(mode.name)
+                            },
+                            onOpenSettingsForKey = { navigateToTab(BottomNavTab.SETTINGS) },
+                            onDismiss = { showAiAssistantDialog = false }
                         )
                     }
                 }

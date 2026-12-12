@@ -4,6 +4,10 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
+import com.example.data.local.BookmarkDao
+import com.example.data.local.BookmarkEntity
+import com.example.data.local.DownloadDao
+import com.example.data.local.DownloadRecordEntity
 import com.example.data.local.FavoriteDao
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.ImportedGameDao
@@ -24,18 +28,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URLEncoder
+import java.util.UUID
 
 class GameRepository(
     private val context: Context,
     private val favoriteDao: FavoriteDao,
     private val playHistoryDao: PlayHistoryDao,
-    private val importedGameDao: ImportedGameDao
+    private val importedGameDao: ImportedGameDao,
+    private val bookmarkDao: BookmarkDao,
+    private val downloadDao: DownloadDao
 ) {
     val favorites: Flow<List<FavoriteEntity>> = favoriteDao.observeAll()
     val favoriteIds: Flow<Set<String>> = favoriteDao.observeFavoriteIds().map { it.toSet() }
     val playHistory: Flow<List<PlayHistoryEntity>> = playHistoryDao.observeAll()
     val recentHistory: Flow<List<PlayHistoryEntity>> = playHistoryDao.observeRecent(10)
     val totalPlaySeconds: Flow<Long> = playHistoryDao.observeTotalPlaySeconds()
+    val bookmarks: Flow<List<BookmarkEntity>> = bookmarkDao.observeAll()
+    val downloads: Flow<List<DownloadRecordEntity>> = downloadDao.observeAll()
 
     val builtInOfflineGames: List<OfflineGame> = listOf(
         OfflineGame(
@@ -164,6 +173,60 @@ class GameRepository(
                 )
             )
         }
+    }
+
+    suspend fun getAllFavoritesOnce(): List<FavoriteEntity> = favoriteDao.getAllOnce()
+
+    suspend fun restoreFavorites(items: List<FavoriteEntity>) {
+        items.forEach { favoriteDao.insert(it) }
+    }
+
+    suspend fun toggleBookmark(title: String, url: String): Boolean {
+        return if (bookmarkDao.existsByUrl(url)) {
+            bookmarkDao.deleteByUrl(url)
+            false
+        } else {
+            bookmarkDao.insert(
+                BookmarkEntity(
+                    id = "bm_${UUID.randomUUID().toString().take(8)}",
+                    title = title.ifBlank { url },
+                    url = url
+                )
+            )
+            true
+        }
+    }
+
+    suspend fun deleteBookmark(id: String) {
+        bookmarkDao.deleteById(id)
+    }
+
+    suspend fun getAllBookmarksOnce(): List<BookmarkEntity> = bookmarkDao.getAllOnce()
+
+    suspend fun restoreBookmarks(items: List<BookmarkEntity>) {
+        items.forEach { bookmarkDao.insert(it) }
+    }
+
+    suspend fun addDownloadRecord(fileName: String, url: String, localPath: String, sizeBytes: Long, status: String) {
+        downloadDao.insert(
+            DownloadRecordEntity(
+                id = "dl_${UUID.randomUUID().toString().take(8)}",
+                fileName = fileName,
+                url = url,
+                localPath = localPath,
+                sizeBytes = sizeBytes,
+                status = status
+            )
+        )
+    }
+
+    suspend fun deleteDownloadRecord(id: String) = withContext(Dispatchers.IO) {
+        downloadDao.deleteById(id)
+    }
+
+    suspend fun clearDownloads() = withContext(Dispatchers.IO) {
+        File(context.filesDir, "downloads").takeIf { it.exists() }?.deleteRecursively()
+        downloadDao.clearAll()
     }
 
     suspend fun recordPlaySession(

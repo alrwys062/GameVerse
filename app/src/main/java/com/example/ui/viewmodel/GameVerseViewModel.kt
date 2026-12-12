@@ -4,14 +4,27 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.AiControlSuggestion
+import com.example.data.ai.AiResult
+import com.example.data.ai.GeminiAiService
+import com.example.data.local.BookmarkEntity
+import com.example.data.local.DownloadRecordEntity
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.GameDatabase
 import com.example.data.local.PlayHistoryEntity
+import com.example.data.local.SecureKeyManager
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.AppSettings
+import com.example.data.model.ControlMode
+import com.example.data.model.GameControlLayout
 import com.example.data.model.GameSite
+import com.example.data.model.GamepadProfile
 import com.example.data.model.OfflineGame
 import com.example.data.model.SiteCategory
+import com.example.data.model.SiteOverrideSettings
+import com.example.data.offline.GameImporter
+import com.example.data.repository.BackupManager
+import com.example.data.repository.ControlLayoutRepository
 import com.example.data.repository.GameRepository
 import com.example.data.repository.SitesRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,20 +41,35 @@ data class ImportProgressState(
     val error: String? = null
 )
 
+data class AiAssistantUiState(
+    val isLoading: Boolean = false,
+    val responseText: String? = null,
+    val errorText: String? = null,
+    val suggestedControlPreset: AiControlSuggestion? = null
+)
+
 class GameVerseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = GameDatabase.getInstance(application)
     val settingsStore = SettingsDataStore(application)
+    val secureKeyManager = SecureKeyManager(application)
     val sitesRepository = SitesRepository(application)
+    val controlLayoutRepository = ControlLayoutRepository(application)
     val gameRepository = GameRepository(
         context = application,
         favoriteDao = database.favoriteDao(),
         playHistoryDao = database.playHistoryDao(),
-        importedGameDao = database.importedGameDao()
+        importedGameDao = database.importedGameDao(),
+        bookmarkDao = database.bookmarkDao(),
+        downloadDao = database.downloadDao()
     )
+    val geminiAiService = GeminiAiService(application, secureKeyManager)
 
     val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val hasGeminiKey: StateFlow<Boolean> = secureKeyManager.hasApiKeyFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val sites: StateFlow<List<GameSite>> = sitesRepository.sites
 
@@ -49,6 +77,12 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     val favorites: StateFlow<List<FavoriteEntity>> = gameRepository.favorites
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val bookmarks: StateFlow<List<BookmarkEntity>> = gameRepository.bookmarks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloads: StateFlow<List<DownloadRecordEntity>> = gameRepository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentHistory: StateFlow<List<PlayHistoryEntity>> = gameRepository.recentHistory
@@ -91,6 +125,9 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _statusBannerMessage = MutableStateFlow<String?>(null)
     val statusBannerMessage: StateFlow<String?> = _statusBannerMessage.asStateFlow()
 
+    private val _aiState = MutableStateFlow(AiAssistantUiState())
+    val aiState: StateFlow<AiAssistantUiState> = _aiState.asStateFlow()
+
     init {
         viewModelScope.launch {
             sitesRepository.loadSites()
@@ -98,25 +135,14 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun setHomeSearchQuery(query: String) {
-        _homeSearchQuery.value = query
-    }
+    fun setHomeSearchQuery(query: String) { _homeSearchQuery.value = query }
+    fun setSitesSearchQuery(query: String) { _sitesSearchQuery.value = query }
+    fun setOfflineSearchQuery(query: String) { _offlineSearchQuery.value = query }
+    fun selectSiteCategory(category: SiteCategory?) { _selectedSiteCategory.value = category }
 
-    fun setSitesSearchQuery(query: String) {
-        _sitesSearchQuery.value = query
-    }
-
-    fun setOfflineSearchQuery(query: String) {
-        _offlineSearchQuery.value = query
-    }
-
-    fun selectSiteCategory(category: SiteCategory?) {
-        _selectedSiteCategory.value = category
-    }
-
-    fun addSite(name: String, url: String, category: SiteCategory) {
+    fun addSite(name: String, url: String, category: SiteCategory, requiresPcControls: Boolean = false) {
         viewModelScope.launch {
-            sitesRepository.addSite(name, url, category)
+            sitesRepository.addSite(name, url, category, requiresPcControls)
         }
     }
 
@@ -146,13 +172,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleFavoriteSite(site: GameSite) {
         viewModelScope.launch {
             val subtitle = if (settings.value.isArabicRtl) site.category.arabicLabel else site.category.englishLabel
-            gameRepository.toggleFavorite(
-                itemId = site.id,
-                itemType = "SITE",
-                title = site.name,
-                subtitle = subtitle,
-                url = site.url
-            )
+            gameRepository.toggleFavorite(site.id, "SITE", site.name, subtitle, site.url)
         }
     }
 
@@ -160,13 +180,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val title = if (settings.value.isArabicRtl) game.titleAr else game.titleEn
             val subtitle = if (settings.value.isArabicRtl) game.type.arabicLabel else game.type.englishLabel
-            gameRepository.toggleFavorite(
-                itemId = game.id,
-                itemType = "OFFLINE",
-                title = title,
-                subtitle = subtitle,
-                url = game.launchUrl
-            )
+            gameRepository.toggleFavorite(game.id, "OFFLINE", title, subtitle, game.launchUrl)
         }
     }
 
@@ -174,6 +188,35 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             gameRepository.toggleFavorite(itemId, itemType, title, subtitle, url)
         }
+    }
+
+    fun toggleBookmark(title: String, url: String) {
+        viewModelScope.launch {
+            val added = gameRepository.toggleBookmark(title, url)
+            _statusBannerMessage.value = if (settings.value.isArabicRtl) {
+                if (added) "تمت إضافة الإشارة المرجعية" else "تمت إزالة الإشارة المرجعية"
+            } else {
+                if (added) "Bookmark saved" else "Bookmark removed"
+            }
+        }
+    }
+
+    fun deleteBookmark(id: String) {
+        viewModelScope.launch { gameRepository.deleteBookmark(id) }
+    }
+
+    fun addDownloadRecord(fileName: String, url: String, localPath: String, sizeBytes: Long, status: String) {
+        viewModelScope.launch {
+            gameRepository.addDownloadRecord(fileName, url, localPath, sizeBytes, status)
+        }
+    }
+
+    fun deleteDownloadRecord(id: String) {
+        viewModelScope.launch { gameRepository.deleteDownloadRecord(id) }
+    }
+
+    fun clearDownloads() {
+        viewModelScope.launch { gameRepository.clearDownloads() }
     }
 
     fun recordPlaySession(
@@ -189,20 +232,18 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun clearPlayHistory() {
+        viewModelScope.launch { gameRepository.clearPlayHistory() }
+    }
+
     fun deleteImportedGame(id: String) {
-        viewModelScope.launch {
-            gameRepository.deleteImportedGame(id)
-        }
+        viewModelScope.launch { gameRepository.deleteImportedGame(id) }
     }
 
     fun importGameFile(uri: Uri) {
         viewModelScope.launch {
             _importState.value = ImportProgressState(isImporting = true)
-            val result = com.example.data.offline.GameImporter.importFromUri(
-                getApplication(),
-                uri,
-                gameRepository
-            )
+            val result = GameImporter.importFromUri(getApplication(), uri, gameRepository)
             result.fold(
                 onSuccess = { name ->
                     _importState.value = ImportProgressState(
@@ -224,55 +265,133 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun clearImportStatus() {
-        _importState.value = ImportProgressState()
+    fun clearImportStatus() { _importState.value = ImportProgressState() }
+    fun clearStatusBanner() { _statusBannerMessage.value = null }
+
+    // --- Control Layout, Gamepad Profile & Site Overrides ---
+
+    suspend fun loadControlLayout(gameId: String, defaultMode: ControlMode): GameControlLayout =
+        controlLayoutRepository.getControlLayout(gameId, defaultMode)
+
+    fun saveControlLayout(layout: GameControlLayout) {
+        viewModelScope.launch { controlLayoutRepository.saveControlLayout(layout) }
     }
 
-    fun clearStatusBanner() {
-        _statusBannerMessage.value = null
+    suspend fun resetControlLayout(gameId: String, mode: ControlMode): GameControlLayout =
+        controlLayoutRepository.resetControlLayout(gameId, mode)
+
+    suspend fun loadGamepadProfile(gameId: String, preferPc: Boolean): GamepadProfile =
+        controlLayoutRepository.getGamepadProfile(gameId, preferPc)
+
+    fun saveGamepadProfile(profile: GamepadProfile) {
+        viewModelScope.launch { controlLayoutRepository.saveGamepadProfile(profile) }
     }
 
-    fun setDarkMode(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setDarkMode(enabled) }
+    suspend fun loadSiteOverride(siteId: String): SiteOverrideSettings =
+        controlLayoutRepository.getSiteOverride(siteId)
+
+    fun saveSiteOverride(override: SiteOverrideSettings) {
+        viewModelScope.launch { controlLayoutRepository.saveSiteOverride(override) }
     }
 
-    fun setArabicRtl(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setArabicRtl(enabled) }
-    }
+    // --- Settings Toggles ---
 
-    fun setKeepScreenOn(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setKeepScreenOn(enabled) }
-    }
+    fun setDarkMode(enabled: Boolean) { viewModelScope.launch { settingsStore.setDarkMode(enabled) } }
+    fun setArabicRtl(enabled: Boolean) { viewModelScope.launch { settingsStore.setArabicRtl(enabled) } }
+    fun setKeepScreenOn(enabled: Boolean) { viewModelScope.launch { settingsStore.setKeepScreenOn(enabled) } }
+    fun setAutoRotateInPlayer(enabled: Boolean) { viewModelScope.launch { settingsStore.setAutoRotateInPlayer(enabled) } }
+    fun setBlockPopups(enabled: Boolean) { viewModelScope.launch { settingsStore.setBlockPopups(enabled) } }
+    fun setDefaultDesktopMode(enabled: Boolean) { viewModelScope.launch { settingsStore.setDefaultDesktopMode(enabled) } }
+    fun setHapticEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setHapticEnabled(enabled) } }
+    fun setDefaultControlMode(mode: String) { viewModelScope.launch { settingsStore.setDefaultControlMode(mode) } }
+    fun setControlScale(scale: Float) { viewModelScope.launch { settingsStore.setControlScale(scale) } }
+    fun setControlAlpha(alpha: Float) { viewModelScope.launch { settingsStore.setControlAlpha(alpha) } }
+    fun setAutoHideTouchOnGamepad(enabled: Boolean) { viewModelScope.launch { settingsStore.setAutoHideTouchOnGamepad(enabled) } }
+    fun setGamepadDeadzone(deadzone: Float) { viewModelScope.launch { settingsStore.setGamepadDeadzone(deadzone) } }
+    fun setGamepadSensitivity(sensitivity: Float) { viewModelScope.launch { settingsStore.setGamepadSensitivity(sensitivity) } }
+    fun setAdBlockerEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setAdBlockerEnabled(enabled) } }
+    fun setSafeBrowsingEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setSafeBrowsingEnabled(enabled) } }
+    fun setCacheBoostEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setCacheBoostEnabled(enabled) } }
+    fun setAutoRetryOnFailure(enabled: Boolean) { viewModelScope.launch { settingsStore.setAutoRetryOnFailure(enabled) } }
+    fun setShowFpsCounter(enabled: Boolean) { viewModelScope.launch { settingsStore.setShowFpsCounter(enabled) } }
+    fun setBatterySaverMode(enabled: Boolean) { viewModelScope.launch { settingsStore.setBatterySaverMode(enabled) } }
+    fun setPerformanceQuality(quality: String) { viewModelScope.launch { settingsStore.setPerformanceQuality(quality) } }
+    fun setVideoFilter(filter: String) { viewModelScope.launch { settingsStore.setVideoFilter(filter) } }
+    fun setAspectRatio(ratio: String) { viewModelScope.launch { settingsStore.setAspectRatio(ratio) } }
+    fun setSoundEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setSoundEnabled(enabled) } }
 
-    fun setAutoRotateInPlayer(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setAutoRotateInPlayer(enabled) }
-    }
+    fun enableParentalLock(pin: String) { viewModelScope.launch { settingsStore.enableParentalLock(pin) } }
+    fun disableParentalLock() { viewModelScope.launch { settingsStore.disableParentalLock() } }
+    fun verifyParentalPin(pin: String): Boolean = settingsStore.verifyPin(pin, settings.value.parentalPinHash)
 
-    fun setBlockPopups(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setBlockPopups(enabled) }
-    }
-
-    fun setDefaultDesktopMode(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setDefaultDesktopMode(enabled) }
-    }
-
-    fun enableParentalLock(pin: String) {
-        viewModelScope.launch { settingsStore.enableParentalLock(pin) }
-    }
-
-    fun disableParentalLock() {
-        viewModelScope.launch { settingsStore.disableParentalLock() }
-    }
-
-    fun verifyParentalPin(pin: String): Boolean {
-        return settingsStore.verifyPin(pin, settings.value.parentalPinHash)
-    }
-
-    fun clearPlayHistory() {
+    fun saveGeminiApiKey(key: String) {
         viewModelScope.launch {
-            gameRepository.clearPlayHistory()
+            secureKeyManager.saveGeminiApiKey(key)
+            _statusBannerMessage.value = if (settings.value.isArabicRtl) {
+                "تم تشفير وحفظ مفتاح Gemini API على جهازك بنجاح"
+            } else {
+                "Gemini API key encrypted and saved locally"
+            }
         }
     }
+
+    fun clearGeminiApiKey() {
+        viewModelScope.launch {
+            secureKeyManager.clearGeminiApiKey()
+            _statusBannerMessage.value = if (settings.value.isArabicRtl) {
+                "تم حذف مفتاح Gemini API"
+            } else {
+                "Gemini API key cleared"
+            }
+        }
+    }
+
+    // --- Backup & Restore ---
+
+    fun exportFullBackup(uri: Uri) {
+        viewModelScope.launch {
+            val res = BackupManager.exportBackup(
+                getApplication(),
+                uri,
+                settingsStore,
+                sitesRepository,
+                gameRepository,
+                controlLayoutRepository
+            )
+            _statusBannerMessage.value = res.fold(
+                onSuccess = {
+                    if (settings.value.isArabicRtl) "تم تصدير النسخة الاحتياطية بنجاح"
+                    else "Backup exported successfully"
+                },
+                onFailure = {
+                    if (settings.value.isArabicRtl) "فشل التصدير: ${it.localizedMessage}"
+                    else "Export failed: ${it.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    fun importFullBackup(uri: Uri) {
+        viewModelScope.launch {
+            val res = BackupManager.importBackup(
+                getApplication(),
+                uri,
+                settingsStore,
+                sitesRepository,
+                gameRepository,
+                controlLayoutRepository
+            )
+            _statusBannerMessage.value = res.fold(
+                onSuccess = { msg -> msg },
+                onFailure = {
+                    if (settings.value.isArabicRtl) "فشل الاستيراد: ${it.localizedMessage}"
+                    else "Restore failed: ${it.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    // --- Cache ---
 
     fun refreshCacheSize() {
         viewModelScope.launch {
@@ -285,9 +404,73 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
             gameRepository.clearAppAndWebCache()
             refreshCacheSize()
             _statusBannerMessage.value = if (settings.value.isArabicRtl) {
-                "تم مسح ذاكرة التخزين المؤقت بنجاح"
+                "تم مسح الكاش وملفات الارتباط بنجاح"
             } else {
-                "Cache cleared successfully"
+                "Cache and cookies cleared"
+            }
+        }
+    }
+
+    // --- Gemini AI Assistant Actions ---
+
+    fun clearAiState() {
+        _aiState.value = AiAssistantUiState()
+    }
+
+    fun aiRecommendGames(prompt: String) {
+        val isArabic = settings.value.isArabicRtl
+        viewModelScope.launch {
+            _aiState.value = AiAssistantUiState(isLoading = true)
+            when (val res = geminiAiService.recommendGames(prompt, sites.value, offlineGames.value, isArabic)) {
+                is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
+                is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
+            }
+        }
+    }
+
+    fun aiSmartSearch(query: String) {
+        val isArabic = settings.value.isArabicRtl
+        viewModelScope.launch {
+            _aiState.value = AiAssistantUiState(isLoading = true)
+            when (val res = geminiAiService.smartSearch(query, sites.value, offlineGames.value, isArabic)) {
+                is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
+                is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
+            }
+        }
+    }
+
+    fun aiExplainGameControls(title: String, urlOrType: String) {
+        val isArabic = settings.value.isArabicRtl
+        viewModelScope.launch {
+            _aiState.value = AiAssistantUiState(isLoading = true)
+            when (val res = geminiAiService.explainControlsAndSuggestPreset(title, urlOrType, isArabic)) {
+                is AiResult.Success -> _aiState.value = AiAssistantUiState(
+                    responseText = res.data.explanation,
+                    suggestedControlPreset = res.data
+                )
+                is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
+            }
+        }
+    }
+
+    fun aiTranslatePageText(pageText: String) {
+        val isArabic = settings.value.isArabicRtl
+        viewModelScope.launch {
+            _aiState.value = AiAssistantUiState(isLoading = true)
+            when (val res = geminiAiService.translatePageTextToArabic(pageText)) {
+                is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
+                is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
+            }
+        }
+    }
+
+    fun aiTroubleshoot(issue: String, contextInfo: String) {
+        val isArabic = settings.value.isArabicRtl
+        viewModelScope.launch {
+            _aiState.value = AiAssistantUiState(isLoading = true)
+            when (val res = geminiAiService.troubleshootPlayback(issue, contextInfo, isArabic)) {
+                is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
+                is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
             }
         }
     }

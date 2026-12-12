@@ -133,32 +133,69 @@
     "isCustom": false
   },
   {
+    "id": "igi_1",
+    "name": "IGI 1 (Project IGI)",
+    "url": "https://playigi.com",
+    "category": "CLASSIC_PC",
+    "isCustom": false,
+    "requiresPcControls": true,
+    "descriptionAr": "لعبة الأكشن والتجسس الكلاسيكية IGI 1 مباشرة في المتصفح مع تحكم الكيبورد والماوس",
+    "descriptionEn": "Classic tactical stealth FPS IGI 1 playable in browser with PC keyboard & mouse controls",
+    "featuredBadge": "كمبيوتر قديم • PC"
+  },
+  {
+    "id": "easy_games",
+    "name": "Easy Games",
+    "url": "https://easy-games.io/",
+    "category": "CLASSIC_PC",
+    "isCustom": false,
+    "requiresPcControls": true,
+    "descriptionAr": "مجموعة ألعاب كمبيوتر قديمة وكلاسيكية سريعة التشغيل بدون تحميل",
+    "descriptionEn": "Classic PC & retro browser games ready to play instantly",
+    "featuredBadge": "كمبيوتر قديم"
+  },
+  {
+    "id": "play_games",
+    "name": "Play-Games",
+    "url": "https://www.play-games.com/",
+    "category": "CLASSIC_PC",
+    "isCustom": false,
+    "requiresPcControls": true,
+    "descriptionAr": "بوابة ألعاب الكمبيوتر الكلاسيكية والريترو والآركيد عبر المتصفح",
+    "descriptionEn": "Classic PC, arcade, and retro web games portal",
+    "featuredBadge": "كمبيوتر قديم"
+  },
+  {
     "id": "dos_zone",
     "name": "DOS.Zone",
     "url": "https://dos.zone",
     "category": "CLASSIC_PC",
-    "isCustom": false
+    "isCustom": false,
+    "requiresPcControls": true
   },
   {
     "id": "playclassic",
     "name": "PlayClassic",
     "url": "https://playclassic.games",
     "category": "CLASSIC_PC",
-    "isCustom": false
+    "isCustom": false,
+    "requiresPcControls": true
   },
   {
     "id": "classicreload",
     "name": "ClassicReload",
     "url": "https://classicreload.com",
     "category": "CLASSIC_PC",
-    "isCustom": false
+    "isCustom": false,
+    "requiresPcControls": true
   },
   {
     "id": "archive_msdos",
     "name": "Internet Archive DOS",
     "url": "https://archive.org/details/softwarelibrary_msdos_games",
     "category": "CLASSIC_PC",
-    "isCustom": false
+    "isCustom": false,
+    "requiresPcControls": true
   },
   {
     "id": "retrogames_cz",
@@ -172,7 +209,8 @@
     "name": "DOSGames",
     "url": "https://www.dosgames.com",
     "category": "CLASSIC_PC",
-    "isCustom": false
+    "isCustom": false,
+    "requiresPcControls": true
   },
   {
     "id": "newgrounds",

@@ -1,32 +1,60 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.ScreenLockRotation
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -43,47 +71,61 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppSettings
+import com.example.data.model.AspectRatioMode
+import com.example.data.model.GamepadProfile
+import com.example.data.model.PerformanceQuality
+import com.example.data.model.VideoFilterMode
 import com.example.ui.components.ParentalPinDialog
+import com.example.ui.player.GamepadMappingDialog
+import com.example.ui.player.GamepadUtils
+import com.example.ui.player.LiveGamepadState
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
+import com.example.ui.theme.AccentGreen
+import com.example.ui.theme.AccentOrange
 import com.example.ui.theme.AccentPink
+import com.example.ui.theme.CosmicBackground
 import com.example.ui.theme.PrimaryPurple
+import com.example.ui.viewmodel.GameVerseViewModel
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    hasGeminiKey: Boolean,
     cacheSizeBytes: Long,
     statusBanner: String?,
-    onRefreshCacheSize: () -> Unit,
-    onToggleDarkMode: (Boolean) -> Unit,
-    onToggleArabicRtl: (Boolean) -> Unit,
-    onToggleKeepScreenOn: (Boolean) -> Unit,
-    onToggleAutoRotate: (Boolean) -> Unit,
-    onToggleBlockPopups: (Boolean) -> Unit,
-    onToggleDefaultDesktopMode: (Boolean) -> Unit,
-    onEnableParentalLock: (String) -> Unit,
-    onDisableParentalLock: () -> Unit,
-    onVerifyPin: (String) -> Boolean,
-    onClearCache: () -> Unit,
-    onResetDefaultSites: () -> Unit,
+    viewModel: GameVerseViewModel,
+    onOpenAiAssistant: () -> Unit,
     onDismissStatusBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isArabic = settings.isArabicRtl
     var showSetPinDialog by remember { mutableStateOf(false) }
     var showVerifyToDisablePin by remember { mutableStateOf(false) }
+    var showGamepadDialog by remember { mutableStateOf(false) }
+    var geminiKeyInput by remember { mutableStateOf("") }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(viewModel::exportFullBackup) }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::importFullBackup) }
 
     LaunchedEffect(Unit) {
-        onRefreshCacheSize()
+        viewModel.refreshCacheSize()
     }
 
     val formattedCacheSize = remember(cacheSizeBytes) {
-        val mb = cacheSizeBytes / (1024.0 * 1024.0)
-        String.format("%.2f MB", mb)
+        String.format("%.2f MB", cacheSizeBytes / (1024.0 * 1024.0))
     }
 
     LazyColumn(
@@ -91,7 +133,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .widthIn(max = 760.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Text(
@@ -124,10 +166,319 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance & Language
+        // 1. Controls
+        item { SectionTitle(if (isArabic) "1. التحكم وأزرار اللمس" else "1. Touch Controls") }
         item {
-            SectionTitle(if (isArabic) "المظهر واللغة" else "Appearance & Language")
+            SettingToggleCard(
+                icon = Icons.Default.Vibration,
+                iconTint = AccentCyan,
+                title = if (isArabic) "الاهتزاز عند اللمس" else "Haptic Feedback",
+                subtitle = if (isArabic) "اهتزاز خفيف عند ضغط الأزرار الافتراضية" else "Vibrate slightly on virtual button press",
+                checked = settings.hapticFeedbackEnabled,
+                onCheckedChange = viewModel::setHapticEnabled
+            )
         }
+        item {
+            ChipChoiceCard(
+                icon = Icons.Default.TouchApp,
+                iconTint = PrimaryPurple,
+                title = if (isArabic) "نمط التحكم الافتراضي" else "Default Control Mode",
+                options = listOf(
+                    "AUTO" to (if (isArabic) "تلقائي" else "Auto"),
+                    "CONSOLE" to "ABXY",
+                    "PC" to (if (isArabic) "كمبيوتر WASD" else "PC WASD")
+                ),
+                selectedKey = settings.defaultControlMode,
+                onSelect = viewModel::setDefaultControlMode
+            )
+        }
+        item {
+            SliderSettingCard(
+                title = (if (isArabic) "الحجم الافتراضي للأزرار: " else "Default Scale: ") + String.format("%.2fx", settings.controlScale),
+                value = settings.controlScale,
+                valueRange = 0.85f..1.35f,
+                onValueChange = viewModel::setControlScale
+            )
+        }
+        item {
+            SliderSettingCard(
+                title = (if (isArabic) "شفافية الأزرار: " else "Button Opacity: ") + "${(settings.controlAlpha * 100).toInt()}%",
+                value = settings.controlAlpha,
+                valueRange = 0.35f..1.0f,
+                onValueChange = viewModel::setControlAlpha
+            )
+        }
+
+        // 2. Gamepad
+        item { SectionTitle(if (isArabic) "2. يد التحكم (Gamepad)" else "2. Hardware Gamepad") }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Gamepad,
+                iconTint = AccentGreen,
+                title = if (isArabic) "إخفاء أزرار اللمس عند توصيل اليد" else "Auto-Hide Touch on Gamepad",
+                subtitle = if (isArabic) "إخفاء اللوحة الافتراضية تلقائياً عند اتصال يد بلوتوث/USB" else "Hide touch overlay when Bluetooth/USB gamepad connects",
+                checked = settings.autoHideTouchOnGamepad,
+                onCheckedChange = viewModel::setAutoHideTouchOnGamepad
+            )
+        }
+        item {
+            SliderSettingCard(
+                title = (if (isArabic) "المنطقة الميتة للعصا (Deadzone): " else "Deadzone: ") + String.format("%.2f", settings.gamepadDeadzone),
+                value = settings.gamepadDeadzone,
+                valueRange = 0.05f..0.40f,
+                onValueChange = viewModel::setGamepadDeadzone
+            )
+        }
+        item {
+            SliderSettingCard(
+                title = (if (isArabic) "حساسية العصا: " else "Sensitivity: ") + String.format("%.1fx", settings.gamepadSensitivity),
+                value = settings.gamepadSensitivity,
+                valueRange = 0.5f..2.5f,
+                onValueChange = viewModel::setGamepadSensitivity
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.Gamepad,
+                iconTint = AccentCyan,
+                title = if (isArabic) "تعيين الأزرار والاختبار الحي" else "Gamepad Mapping & Live Tester",
+                subtitle = if (isArabic) "تخصيص الأزرار واستيراد/تصدير JSON" else "Customize bindings and test controller",
+                actionLabel = if (isArabic) "فتح" else "Open",
+                onClick = { showGamepadDialog = true }
+            )
+        }
+
+        // 3. Browser
+        item { SectionTitle(if (isArabic) "3. المتصفح والحماية" else "3. Browser & Protection") }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Shield,
+                iconTint = AccentPink,
+                title = if (isArabic) "مانع الإعلانات" else "Ad Blocker",
+                subtitle = if (isArabic) "تصفية نطاقات الإعلانات والمتتبعات المزعجة" else "Filter ad and tracker domains in WebView",
+                checked = settings.adBlockerEnabled,
+                onCheckedChange = viewModel::setAdBlockerEnabled
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Security,
+                iconTint = AccentGreen,
+                title = if (isArabic) "الحماية من الروابط الضارة (Safe Browsing)" else "Safe Browsing Protection",
+                subtitle = if (isArabic) "التنبيه قبل فتح الروابط المشبوهة" else "Warn before opening suspicious URLs",
+                checked = settings.safeBrowsingEnabled,
+                onCheckedChange = viewModel::setSafeBrowsingEnabled
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Public,
+                iconTint = PrimaryPurple,
+                title = if (isArabic) "مانع النوافذ المنبثقة" else "Popup Blocker",
+                subtitle = if (isArabic) "حظر النوافذ المنبثقة المزعجة" else "Block popup windows",
+                checked = settings.blockPopups,
+                onCheckedChange = viewModel::setBlockPopups
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.DesktopWindows,
+                iconTint = AccentGold,
+                title = if (isArabic) "وضع سطح المكتب افتراضياً" else "Default Desktop Mode",
+                subtitle = if (isArabic) "تحميل نسخة الكمبيوتر للمواقع" else "Request desktop mode by default",
+                checked = settings.defaultDesktopMode,
+                onCheckedChange = viewModel::setDefaultDesktopMode
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Speed,
+                iconTint = AccentCyan,
+                title = if (isArabic) "تسريع الكاش" else "Cache Boost",
+                subtitle = if (isArabic) "الاحتفاظ ببيانات المواقع لتسريع التحميل" else "Enable aggressive web caching",
+                checked = settings.cacheBoostEnabled,
+                onCheckedChange = viewModel::setCacheBoostEnabled
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Refresh,
+                iconTint = AccentOrange,
+                title = if (isArabic) "إعادة المحاولة التلقائية عند الفشل" else "Auto-Retry on Failure",
+                subtitle = if (isArabic) "إعادة تحميل الصفحة تلقائياً عند تعثر الاتصال" else "Automatically retry failed page loads",
+                checked = settings.autoRetryOnFailure,
+                onCheckedChange = viewModel::setAutoRetryOnFailure
+            )
+        }
+        item {
+            SettingActionCard(
+                icon = Icons.Default.CleaningServices,
+                iconTint = AccentCyan,
+                title = if (isArabic) "مسح الكاش وملفات الارتباط" else "Clear Cache & Cookies",
+                subtitle = if (isArabic) "الحجم الحالي: $formattedCacheSize" else "Current size: $formattedCacheSize",
+                actionLabel = if (isArabic) "مسح" else "Clear",
+                onClick = viewModel::clearCache,
+                testTag = "setting_clear_cache"
+            )
+        }
+
+        // 4. Performance
+        item { SectionTitle(if (isArabic) "4. الأداء" else "4. Performance") }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.Speed,
+                iconTint = AccentGreen,
+                title = if (isArabic) "إظهار عداد FPS" else "Show FPS Counter",
+                subtitle = if (isArabic) "عرض معدل الإطارات الحي أثناء اللعب" else "Display live frame rate in player",
+                checked = settings.showFpsCounter,
+                onCheckedChange = viewModel::setShowFpsCounter
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.BatterySaver,
+                iconTint = AccentGold,
+                title = if (isArabic) "وضع توفير البطارية" else "Battery Saver Mode",
+                subtitle = if (isArabic) "تقليل استهلاك المعالج والرسوميات" else "Reduce GPU load to save battery",
+                checked = settings.batterySaverMode,
+                onCheckedChange = viewModel::setBatterySaverMode
+            )
+        }
+        item {
+            ChipChoiceCard(
+                icon = Icons.Default.Speed,
+                iconTint = PrimaryPurple,
+                title = if (isArabic) "جودة الأداء" else "Performance Quality",
+                options = PerformanceQuality.entries.map { it.name to (if (isArabic) it.arabicLabel else it.englishLabel) },
+                selectedKey = settings.performanceQuality,
+                onSelect = viewModel::setPerformanceQuality
+            )
+        }
+
+        // 5. Screen & Audio
+        item { SectionTitle(if (isArabic) "5. الشاشة والصوت" else "5. Screen & Audio") }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.WbSunny,
+                iconTint = AccentGold,
+                title = if (isArabic) "إبقاء الشاشة مضاءة" else "Keep Screen On",
+                subtitle = if (isArabic) "منع انطفاء الشاشة أثناء اللعب" else "Keep display awake during gameplay",
+                checked = settings.keepScreenOn,
+                onCheckedChange = viewModel::setKeepScreenOn
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.ScreenLockRotation,
+                iconTint = AccentCyan,
+                title = if (isArabic) "تدوير تلقائي في المشغل" else "Auto-Rotate in Player",
+                subtitle = if (isArabic) "دعم الوضعين الأفقي والعمودي تلقائياً" else "Allow automatic screen rotation",
+                checked = settings.autoRotateInPlayer,
+                onCheckedChange = viewModel::setAutoRotateInPlayer
+            )
+        }
+        item {
+            SettingToggleCard(
+                icon = Icons.Default.VolumeUp,
+                iconTint = AccentGreen,
+                title = if (isArabic) "تفعيل الصوت" else "Enable Sound",
+                subtitle = if (isArabic) "تشغيل أو كتم الصوت افتراضياً في المشغل" else "Enable or mute game audio by default",
+                checked = settings.soundEnabled,
+                onCheckedChange = viewModel::setSoundEnabled
+            )
+        }
+        item {
+            ChipChoiceCard(
+                icon = Icons.Default.Palette,
+                iconTint = AccentPink,
+                title = if (isArabic) "فلتر العرض الافتراضي" else "Default Video Filter",
+                options = VideoFilterMode.entries.map { it.name to (if (isArabic) it.arabicLabel else it.englishLabel) },
+                selectedKey = settings.videoFilter,
+                onSelect = viewModel::setVideoFilter
+            )
+        }
+        item {
+            ChipChoiceCard(
+                icon = Icons.Default.AspectRatio,
+                iconTint = AccentCyan,
+                title = if (isArabic) "نسبة العرض الافتراضية" else "Default Aspect Ratio",
+                options = AspectRatioMode.entries.map { it.name to (if (isArabic) it.arabicLabel else it.englishLabel) },
+                selectedKey = settings.aspectRatio,
+                onSelect = viewModel::setAspectRatio
+            )
+        }
+
+        // 6. AI (Gemini API Key Encrypted)
+        item { SectionTitle(if (isArabic) "6. الذكاء الاصطناعي (Gemini AI)" else "6. Artificial Intelligence") }
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Key, contentDescription = null, tint = AccentGold)
+                        Text(
+                            text = if (hasGeminiKey) {
+                                if (isArabic) "مفتاح Gemini API محفوظ ومشفّر محلياً ✓" else "Gemini API key encrypted & saved ✓"
+                            } else {
+                                if (isArabic) "أدخل مفتاح Gemini API (يُحفظ مشفّراً على جهازك)" else "Enter Gemini API Key (encrypted locally)"
+                            },
+                            color = if (hasGeminiKey) AccentGreen else AccentGold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                    OutlinedTextField(
+                        value = geminiKeyInput,
+                        onValueChange = { geminiKeyInput = it },
+                        label = { Text("Gemini API Key") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("gemini_key_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                if (geminiKeyInput.isNotBlank()) {
+                                    viewModel.saveGeminiApiKey(geminiKeyInput)
+                                    geminiKeyInput = ""
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isArabic) "حفظ مشفّر" else "Save Encrypted")
+                        }
+                        if (hasGeminiKey) {
+                            OutlinedButton(
+                                onClick = viewModel::clearGeminiApiKey,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (isArabic) "حذف المفتاح" else "Clear Key", color = AccentPink)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAiAssistant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = AccentGold, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isArabic) "فتح مساعد الألعاب الذكي" else "Open AI Assistant", color = AccentCyan)
+                    }
+                }
+            }
+        }
+
+        // 7. Appearance, Language & Safety
+        item { SectionTitle(if (isArabic) "7. المظهر واللغة والأمان" else "7. Appearance, Language & Safety") }
         item {
             SettingToggleCard(
                 icon = Icons.Default.DarkMode,
@@ -135,7 +486,7 @@ fun SettingsScreen(
                 title = if (isArabic) "الوضع الداكن" else "Dark Mode",
                 subtitle = if (isArabic) "المظهر الكوني الداكن المريح للعين" else "Cosmic dark gaming theme",
                 checked = settings.darkMode,
-                onCheckedChange = onToggleDarkMode,
+                onCheckedChange = viewModel::setDarkMode,
                 testTag = "setting_dark_mode"
             )
         }
@@ -144,16 +495,11 @@ fun SettingsScreen(
                 icon = Icons.Default.Translate,
                 iconTint = AccentCyan,
                 title = if (isArabic) "واجهة عربية (RTL)" else "Arabic RTL Interface",
-                subtitle = if (isArabic) "التبديل بين العربية (من اليمين لليسار) والإنجليزية" else "Switch between Arabic RTL and English LTR",
+                subtitle = if (isArabic) "التبديل بين العربية والإنجليزية" else "Switch between Arabic RTL and English LTR",
                 checked = settings.isArabicRtl,
-                onCheckedChange = onToggleArabicRtl,
+                onCheckedChange = viewModel::setArabicRtl,
                 testTag = "setting_arabic_rtl"
             )
-        }
-
-        // Parental Lock
-        item {
-            SectionTitle(if (isArabic) "الحماية والأمان" else "Safety & Parental Control")
         }
         item {
             SettingToggleCard(
@@ -167,74 +513,32 @@ fun SettingsScreen(
                 },
                 checked = settings.parentalLockEnabled,
                 onCheckedChange = { enable ->
-                    if (enable) {
-                        showSetPinDialog = true
-                    } else {
-                        showVerifyToDisablePin = true
-                    }
+                    if (enable) showSetPinDialog = true else showVerifyToDisablePin = true
                 },
                 testTag = "setting_parental_lock"
             )
         }
 
-        // Player Preferences
+        // 8. Backup & Restore
+        item { SectionTitle(if (isArabic) "8. النسخ الاحتياطي والاستعادة" else "8. Backup & Restore") }
         item {
-            SectionTitle(if (isArabic) "إعدادات مشغل الألعاب" else "Game Player Settings")
-        }
-        item {
-            SettingToggleCard(
-                icon = Icons.Default.WbSunny,
-                iconTint = AccentGold,
-                title = if (isArabic) "إبقاء الشاشة مضاءة" else "Keep Screen On",
-                subtitle = if (isArabic) "منع انطفاء الشاشة أثناء اللعب" else "Prevent screen sleep while playing",
-                checked = settings.keepScreenOn,
-                onCheckedChange = onToggleKeepScreenOn
+            SettingActionCard(
+                icon = Icons.Default.Backup,
+                iconTint = AccentGreen,
+                title = if (isArabic) "تصدير نسخة احتياطية كاملة" else "Export Full Backup (JSON)",
+                subtitle = if (isArabic) "حفظ الإعدادات، المواقع، المفضلة، وتخطيطات التحكم" else "Export settings, sites, favorites & layouts",
+                actionLabel = if (isArabic) "تصدير" else "Export",
+                onClick = { exportBackupLauncher.launch("gameverse_backup.json") }
             )
-        }
-        item {
-            SettingToggleCard(
-                icon = Icons.Default.ScreenLockRotation,
-                iconTint = AccentCyan,
-                title = if (isArabic) "تدوير تلقائي في المشغل" else "Auto-Rotate in Player",
-                subtitle = if (isArabic) "السماح باللعب بالوضع الأفقي أو العمودي تلقائياً" else "Allow landscape & portrait rotation in player",
-                checked = settings.autoRotateInPlayer,
-                onCheckedChange = onToggleAutoRotate
-            )
-        }
-        item {
-            SettingToggleCard(
-                icon = Icons.Default.Shield,
-                iconTint = PrimaryPurple,
-                title = if (isArabic) "مانع النوافذ المنبثقة" else "Popup Blocker",
-                subtitle = if (isArabic) "حظر النوافذ الإعلانية المنبثقة داخل المواقع" else "Block unwanted popup windows in WebView",
-                checked = settings.blockPopups,
-                onCheckedChange = onToggleBlockPopups
-            )
-        }
-        item {
-            SettingToggleCard(
-                icon = Icons.Default.DesktopWindows,
-                iconTint = AccentGold,
-                title = if (isArabic) "وضع سطح المكتب افتراضياً" else "Default Desktop Mode",
-                subtitle = if (isArabic) "طلب نسخة الكمبيوتر للمواقع السحابية والمتصفح" else "Use desktop User-Agent by default",
-                checked = settings.defaultDesktopMode,
-                onCheckedChange = onToggleDefaultDesktopMode
-            )
-        }
-
-        // Storage & Cache
-        item {
-            SectionTitle(if (isArabic) "التخزين والمواقع" else "Storage & Data")
         }
         item {
             SettingActionCard(
-                icon = Icons.Default.CleaningServices,
+                icon = Icons.Default.Restore,
                 iconTint = AccentCyan,
-                title = if (isArabic) "مسح الكاش وبيانات التصفح" else "Clear Cache",
-                subtitle = if (isArabic) "الحجم الحالي: $formattedCacheSize" else "Current size: $formattedCacheSize",
-                actionLabel = if (isArabic) "مسح" else "Clear",
-                onClick = onClearCache,
-                testTag = "setting_clear_cache"
+                title = if (isArabic) "استيراد نسخة احتياطية" else "Import Backup (JSON)",
+                subtitle = if (isArabic) "استرجاع بياناتك من ملف JSON" else "Restore data from backup file",
+                actionLabel = if (isArabic) "استيراد" else "Import",
+                onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) }
             )
         }
         item {
@@ -242,13 +546,14 @@ fun SettingsScreen(
                 icon = Icons.Default.Restore,
                 iconTint = AccentGold,
                 title = if (isArabic) "استعادة المواقع الافتراضية" else "Restore Default Sites",
-                subtitle = if (isArabic) "إرجاع قائمة sites.json إلى الإعداد الافتراضي" else "Reset sites.json to built-in list",
+                subtitle = if (isArabic) "إرجاع قائمة المواقع المدمجة" else "Reset built-in sites list",
                 actionLabel = if (isArabic) "استعادة" else "Reset",
-                onClick = onResetDefaultSites
+                onClick = viewModel::resetDefaultSites
             )
         }
 
-        // About & Compliance
+        // 9. About
+        item { SectionTitle(if (isArabic) "9. حول التطبيق" else "9. About") }
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -256,23 +561,18 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Top
                 ) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = AccentCyan)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "GameVerse v1.0",
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                        Text(text = "GameVerse v2.0", style = MaterialTheme.typography.titleMedium)
                         Text(
                             text = if (isArabic) {
-                                "جميع البيانات محفوظة محلياً على جهازك دون تسجيل دخول. التطبيق لا يضمّن أي ألعاب أو ملفات BIOS محمية بحقوق النشر."
+                                "جميع البيانات محفوظة محلياً ومشفّرة على جهازك. لا يضمّن التطبيق ملفات BIOS أو ألعاب محمية بحقوق النشر."
                             } else {
-                                "All data is stored locally on your device without login. No copyrighted games or BIOS files are bundled."
+                                "All data is stored locally on your device. No copyrighted ROMs or BIOS files are bundled."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -289,7 +589,7 @@ fun SettingsScreen(
             isArabic = isArabic,
             onDismiss = { showSetPinDialog = false },
             onVerifyOrSave = { pin ->
-                onEnableParentalLock(pin)
+                viewModel.enableParentalLock(pin)
                 showSetPinDialog = false
                 true
             }
@@ -302,13 +602,38 @@ fun SettingsScreen(
             isArabic = isArabic,
             onDismiss = { showVerifyToDisablePin = false },
             onVerifyOrSave = { pin ->
-                val ok = onVerifyPin(pin)
+                val ok = viewModel.verifyParentalPin(pin)
                 if (ok) {
-                    onDisableParentalLock()
+                    viewModel.disableParentalLock()
                     showVerifyToDisablePin = false
                 }
                 ok
             }
+        )
+    }
+
+    if (showGamepadDialog) {
+        var defaultPadProfile by remember {
+            mutableStateOf(
+                GamepadProfile(
+                    gameId = "global_default",
+                    deadzone = settings.gamepadDeadzone,
+                    sensitivity = settings.gamepadSensitivity
+                )
+            )
+        }
+        GamepadMappingDialog(
+            gameTitle = "Default",
+            profile = defaultPadProfile,
+            connectedPads = GamepadUtils.getConnectedGamepads(context),
+            liveState = LiveGamepadState(),
+            controlLayoutRepository = viewModel.controlLayoutRepository,
+            isArabic = isArabic,
+            onUpdateProfile = {
+                defaultPadProfile = it
+                viewModel.saveGamepadProfile(it)
+            },
+            onDismiss = { showGamepadDialog = false }
         )
     }
 }
@@ -319,7 +644,7 @@ private fun SectionTitle(title: String) {
         text = title,
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         color = AccentCyan,
-        modifier = Modifier.padding(top = 4.dp)
+        modifier = Modifier.padding(top = 6.dp)
     )
 }
 
@@ -339,9 +664,7 @@ private fun SettingToggleCard(
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -366,10 +689,7 @@ private fun SettingToggleCard(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 modifier = if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = PrimaryPurple
-                )
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = PrimaryPurple)
             )
         }
     }
@@ -395,9 +715,7 @@ private fun SettingActionCard(
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -424,6 +742,76 @@ private fun SettingActionCard(
                 color = AccentCyan,
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun SliderSettingCard(
+    title: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(text = title, style = MaterialTheme.typography.labelLarge)
+            Slider(
+                value = value,
+                onValueChange = onValueChange,
+                valueRange = valueRange,
+                colors = SliderDefaults.colors(thumbColor = AccentCyan, activeTrackColor = PrimaryPurple)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChipChoiceCard(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                options.forEach { (key, label) ->
+                    FilterChip(
+                        selected = selectedKey == key,
+                        onClick = { onSelect(key) },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryPurple,
+                            selectedLabelColor = Color.White,
+                            containerColor = CosmicBackground
+                        )
+                    )
+                }
+            }
         }
     }
 }

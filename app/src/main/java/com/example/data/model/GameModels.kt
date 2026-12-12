@@ -30,7 +30,11 @@ data class GameSite(
     val name: String,
     val url: String,
     val category: SiteCategory,
-    val isCustom: Boolean = false
+    val isCustom: Boolean = false,
+    val requiresPcControls: Boolean = false,
+    val descriptionAr: String? = null,
+    val descriptionEn: String? = null,
+    val featuredBadge: String? = null
 ) {
     fun initialLetter(): String {
         val clean = name.trim()
@@ -126,6 +130,97 @@ val defaultHomeCategories = listOf(
     )
 )
 
+@Serializable
+enum class ControlMode {
+    CONSOLE,
+    PC
+}
+
+@Serializable
+enum class VideoFilterMode(val arabicLabel: String, val englishLabel: String) {
+    NONE("بدون فلتر", "None"),
+    CRT("شاشة CRT", "CRT Scanlines"),
+    SMOOTH("تنعيم الصورة", "Smooth"),
+    RETRO("ريترو دافئ", "Retro Warm")
+}
+
+@Serializable
+enum class AspectRatioMode(val arabicLabel: String, val englishLabel: String) {
+    FIT("ملائم للشاشة", "Fit Screen"),
+    STRETCH("ملء الشاشة", "Stretch"),
+    RATIO_4_3("4:3 كلاسيك", "4:3 Classic"),
+    RATIO_16_9("16:9 عريض", "16:9 Wide")
+}
+
+@Serializable
+enum class PerformanceQuality(val arabicLabel: String, val englishLabel: String) {
+    HIGH("عالية (60 FPS)", "High (60 FPS)"),
+    BALANCED("متوازنة", "Balanced"),
+    SAVER("توفير البطارية", "Battery Saver")
+}
+
+@Serializable
+data class TouchControlConfig(
+    val id: String,
+    val label: String,
+    val androidKeyCode: Int,
+    val jsKey: String,
+    val jsCode: String,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scale: Float = 1f,
+    val alpha: Float = 0.85f
+)
+
+@Serializable
+data class GameControlLayout(
+    val gameId: String,
+    val mode: ControlMode = ControlMode.CONSOLE,
+    val buttons: List<TouchControlConfig> = emptyList(),
+    val globalScale: Float = 1f,
+    val globalAlpha: Float = 0.88f
+)
+
+@Serializable
+data class GamepadBinding(
+    val gamepadButtonName: String,
+    val targetAndroidKeyCode: Int,
+    val targetJsKey: String,
+    val targetJsCode: String,
+    val targetMouseAction: String = "NONE" // "NONE", "LEFT_CLICK", "RIGHT_CLICK"
+)
+
+@Serializable
+data class GamepadProfile(
+    val gameId: String,
+    val leftStickAsWasd: Boolean = false,
+    val rightStickAsMouse: Boolean = false,
+    val deadzone: Float = 0.15f,
+    val sensitivity: Float = 1.0f,
+    val bindings: List<GamepadBinding> = defaultGamepadBindings()
+)
+
+fun defaultGamepadBindings(): List<GamepadBinding> = listOf(
+    GamepadBinding("A", android.view.KeyEvent.KEYCODE_SPACE, " ", "Space", "NONE"),
+    GamepadBinding("B", android.view.KeyEvent.KEYCODE_X, "x", "KeyX", "NONE"),
+    GamepadBinding("X", android.view.KeyEvent.KEYCODE_Z, "z", "KeyZ", "NONE"),
+    GamepadBinding("Y", android.view.KeyEvent.KEYCODE_R, "r", "KeyR", "NONE"),
+    GamepadBinding("L1", android.view.KeyEvent.KEYCODE_Q, "q", "KeyQ", "RIGHT_CLICK"),
+    GamepadBinding("R1", android.view.KeyEvent.KEYCODE_E, "e", "KeyE", "LEFT_CLICK"),
+    GamepadBinding("START", android.view.KeyEvent.KEYCODE_ENTER, "Enter", "Enter", "NONE"),
+    GamepadBinding("SELECT", android.view.KeyEvent.KEYCODE_TAB, "Tab", "Tab", "NONE")
+)
+
+@Serializable
+data class SiteOverrideSettings(
+    val siteId: String,
+    val desktopMode: Boolean? = null,
+    val muted: Boolean = false,
+    val orientation: String = "AUTO", // "AUTO", "LANDSCAPE", "PORTRAIT"
+    val controlMode: String = "AUTO"  // "AUTO", "CONSOLE", "PC"
+)
+
+@Serializable
 data class AppSettings(
     val darkMode: Boolean = true,
     val isArabicRtl: Boolean = true,
@@ -134,5 +229,26 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val autoRotateInPlayer: Boolean = true,
     val blockPopups: Boolean = true,
-    val defaultDesktopMode: Boolean = false
+    val defaultDesktopMode: Boolean = false,
+    // Controls
+    val hapticFeedbackEnabled: Boolean = true,
+    val defaultControlMode: String = "AUTO",
+    val controlScale: Float = 1.0f,
+    val controlAlpha: Float = 0.88f,
+    // Gamepad
+    val autoHideTouchOnGamepad: Boolean = true,
+    val gamepadDeadzone: Float = 0.15f,
+    val gamepadSensitivity: Float = 1.2f,
+    // Browser
+    val adBlockerEnabled: Boolean = true,
+    val safeBrowsingEnabled: Boolean = true,
+    val cacheBoostEnabled: Boolean = true,
+    val autoRetryOnFailure: Boolean = true,
+    // Performance & Screen & Audio
+    val showFpsCounter: Boolean = false,
+    val batterySaverMode: Boolean = false,
+    val performanceQuality: String = PerformanceQuality.BALANCED.name,
+    val videoFilter: String = VideoFilterMode.NONE.name,
+    val aspectRatio: String = AspectRatioMode.FIT.name,
+    val soundEnabled: Boolean = true
 )

@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "favorites")
@@ -39,16 +41,38 @@ data class ImportedGameEntity(
     @PrimaryKey val id: String,
     val title: String,
     val gameType: String, // OfflineGameType.name
-    val localPath: String, // Relative path inside imported_games/
-    val entryFile: String, // e.g., index.html or rom filename
+    val localPath: String,
+    val entryFile: String,
     val fileSizeBytes: Long,
     val addedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "bookmarks")
+data class BookmarkEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val url: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "downloads")
+data class DownloadRecordEntity(
+    @PrimaryKey val id: String,
+    val fileName: String,
+    val url: String,
+    val localPath: String,
+    val sizeBytes: Long,
+    val status: String, // "COMPLETED", "FAILED"
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Dao
 interface FavoriteDao {
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
     fun observeAll(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
+    suspend fun getAllOnce(): List<FavoriteEntity>
 
     @Query("SELECT itemId FROM favorites")
     fun observeFavoriteIds(): Flow<List<String>>
@@ -99,19 +123,91 @@ interface ImportedGameDao {
     suspend fun getById(id: String): ImportedGameEntity?
 }
 
+@Dao
+interface BookmarkDao {
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
+    suspend fun getAllOnce(): List<BookmarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(bookmark: BookmarkEntity)
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM bookmarks WHERE url = :url")
+    suspend fun deleteByUrl(url: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url = :url)")
+    suspend fun existsByUrl(url: String): Boolean
+}
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<DownloadRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(record: DownloadRecordEntity)
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM downloads")
+    suspend fun clearAll()
+}
+
 @Database(
-    entities = [FavoriteEntity::class, PlayHistoryEntity::class, ImportedGameEntity::class],
-    version = 1,
+    entities = [
+        FavoriteEntity::class,
+        PlayHistoryEntity::class,
+        ImportedGameEntity::class,
+        BookmarkEntity::class,
+        DownloadRecordEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class GameDatabase : RoomDatabase() {
     abstract fun favoriteDao(): FavoriteDao
     abstract fun playHistoryDao(): PlayHistoryDao
     abstract fun importedGameDao(): ImportedGameDao
+    abstract fun bookmarkDao(): BookmarkDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         @Volatile
         private var INSTANCE: GameDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bookmarks` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `title` TEXT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `downloads` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `fileName` TEXT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `localPath` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): GameDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -119,7 +215,9 @@ abstract class GameDatabase : RoomDatabase() {
                     context.applicationContext,
                     GameDatabase::class.java,
                     "gameverse_local.db"
-                ).build()
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
                 INSTANCE = instance
                 instance
             }

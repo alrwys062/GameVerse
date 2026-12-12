@@ -24,27 +24,63 @@ class SitesRepository(private val context: Context) {
     private val sitesFile: File
         get() = File(context.filesDir, "sites.json")
 
+    private val deletedDefaultsFile: File
+        get() = File(context.filesDir, "deleted_default_sites.json")
+
     private val _sites = MutableStateFlow<List<GameSite>>(emptyList())
     val sites: StateFlow<List<GameSite>> = _sites.asStateFlow()
 
     suspend fun loadSites() = withContext(Dispatchers.IO) {
+        val assetSites = readAssetSites()
         if (!sitesFile.exists()) {
-            seedFromAssets()
+            sitesFile.writeText(json.encodeToString(assetSites))
+            _sites.value = assetSites
+            return@withContext
         }
         val content = runCatching { sitesFile.readText() }.getOrDefault("[]")
-        val parsed = runCatching { json.decodeFromString<List<GameSite>>(content) }.getOrNull()
-        if (parsed.isNullOrEmpty()) {
-            seedFromAssets()
-            val reRead = runCatching { sitesFile.readText() }.getOrDefault("[]")
-            _sites.value = runCatching { json.decodeFromString<List<GameSite>>(reRead) }.getOrDefault(emptyList())
-        } else {
-            _sites.value = parsed
+        val existing = runCatching { json.decodeFromString<List<GameSite>>(content) }.getOrNull()
+        if (existing.isNullOrEmpty()) {
+            sitesFile.writeText(json.encodeToString(assetSites))
+            _sites.value = assetSites
+            return@withContext
         }
+
+        // Merge any newly added default sites (like igi_1, easy_games, play_games) not deleted by user
+        val deletedIds = readDeletedDefaultIds()
+        val existingMap = existing.associateBy { it.id }
+        val newDefaults = assetSites.filter { it.id !in existingMap && it.id !in deletedIds }
+        val updatedExisting = existing.map { site ->
+            val assetMatch = assetSites.firstOrNull { it.id == site.id }
+            if (assetMatch != null && !site.isCustom) {
+                site.copy(
+                    requiresPcControls = assetMatch.requiresPcControls,
+                    descriptionAr = site.descriptionAr ?: assetMatch.descriptionAr,
+                    descriptionEn = site.descriptionEn ?: assetMatch.descriptionEn,
+                    featuredBadge = site.featuredBadge ?: assetMatch.featuredBadge
+                )
+            } else site
+        }
+        val merged = newDefaults + updatedExisting
+        if (newDefaults.isNotEmpty() || updatedExisting != existing) {
+            sitesFile.writeText(json.encodeToString(merged))
+        }
+        _sites.value = merged
     }
 
-    private fun seedFromAssets() {
+    private fun readAssetSites(): List<GameSite> {
         val assetJson = context.assets.open("sites.json").bufferedReader().use { it.readText() }
-        sitesFile.writeText(assetJson)
+        return runCatching { json.decodeFromString<List<GameSite>>(assetJson) }.getOrDefault(emptyList())
+    }
+
+    private fun readDeletedDefaultIds(): Set<String> {
+        if (!deletedDefaultsFile.exists()) return emptySet()
+        return runCatching {
+            json.decodeFromString<Set<String>>(deletedDefaultsFile.readText())
+        }.getOrDefault(emptySet())
+    }
+
+    private fun saveDeletedDefaultIds(ids: Set<String>) {
+        deletedDefaultsFile.writeText(json.encodeToString(ids))
     }
 
     private suspend fun persistSites(list: List<GameSite>) = withContext(Dispatchers.IO) {
@@ -53,14 +89,15 @@ class SitesRepository(private val context: Context) {
         _sites.value = list
     }
 
-    suspend fun addSite(name: String, rawUrl: String, category: SiteCategory) {
+    suspend fun addSite(name: String, rawUrl: String, category: SiteCategory, requiresPcControls: Boolean = false) {
         val normalizedUrl = normalizeUrl(rawUrl)
         val newSite = GameSite(
             id = "custom_${UUID.randomUUID().toString().take(8)}",
             name = name.trim(),
             url = normalizedUrl,
             category = category,
-            isCustom = true
+            isCustom = true,
+            requiresPcControls = requiresPcControls
         )
         persistSites(listOf(newSite) + _sites.value)
     }
@@ -75,15 +112,25 @@ class SitesRepository(private val context: Context) {
         persistSites(updated)
     }
 
-    suspend fun deleteSite(id: String) {
+    suspend fun deleteSite(id: String) = withContext(Dispatchers.IO) {
+        val target = _sites.value.firstOrNull { it.id == id }
+        if (target != null && !target.isCustom) {
+            val deleted = readDeletedDefaultIds() + id
+            saveDeletedDefaultIds(deleted)
+        }
         val filtered = _sites.value.filterNot { it.id == id }
         persistSites(filtered)
     }
 
     suspend fun resetDefaults() = withContext(Dispatchers.IO) {
-        seedFromAssets()
-        val reRead = runCatching { sitesFile.readText() }.getOrDefault("[]")
-        _sites.value = runCatching { json.decodeFromString<List<GameSite>>(reRead) }.getOrDefault(emptyList())
+        if (deletedDefaultsFile.exists()) deletedDefaultsFile.delete()
+        val assetSites = readAssetSites()
+        sitesFile.writeText(json.encodeToString(assetSites))
+        _sites.value = assetSites
+    }
+
+    suspend fun replaceAllSites(sitesList: List<GameSite>) {
+        persistSites(sitesList)
     }
 
     fun normalizeUrl(raw: String): String {

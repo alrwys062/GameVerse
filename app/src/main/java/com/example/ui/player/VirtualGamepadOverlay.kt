@@ -3,6 +3,7 @@ package com.example.ui.player
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -12,21 +13,36 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,212 +50,677 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ControlMode
+import com.example.data.model.GameControlLayout
+import com.example.data.model.TouchControlConfig
 import com.example.ui.theme.AccentCyan
 import com.example.ui.theme.AccentGold
+import com.example.ui.theme.AccentGreen
+import com.example.ui.theme.AccentOrange
 import com.example.ui.theme.AccentPink
 import com.example.ui.theme.CosmicBackground
+import com.example.ui.theme.CosmicCard
 import com.example.ui.theme.PrimaryPurple
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-data class VirtualButtonSpec(
+data class KeyRemapOption(
     val label: String,
     val androidKeyCode: Int,
     val jsKey: String,
-    val jsCode: String,
-    val color: Color
+    val jsCode: String
+)
+
+val availableKeyRemapOptions = listOf(
+    KeyRemapOption("Space (قفز)", KeyEvent.KEYCODE_SPACE, " ", "Space"),
+    KeyRemapOption("Enter", KeyEvent.KEYCODE_ENTER, "Enter", "Enter"),
+    KeyRemapOption("Shift", KeyEvent.KEYCODE_SHIFT_RIGHT, "Shift", "ShiftRight"),
+    KeyRemapOption("Ctrl (انحناء)", KeyEvent.KEYCODE_CTRL_LEFT, "Control", "ControlLeft"),
+    KeyRemapOption("Z", KeyEvent.KEYCODE_Z, "z", "KeyZ"),
+    KeyRemapOption("X", KeyEvent.KEYCODE_X, "x", "KeyX"),
+    KeyRemapOption("A", KeyEvent.KEYCODE_A, "a", "KeyA"),
+    KeyRemapOption("S", KeyEvent.KEYCODE_S, "s", "KeyS"),
+    KeyRemapOption("Q", KeyEvent.KEYCODE_Q, "q", "KeyQ"),
+    KeyRemapOption("E", KeyEvent.KEYCODE_E, "e", "KeyE"),
+    KeyRemapOption("R (تلقيم)", KeyEvent.KEYCODE_R, "r", "KeyR"),
+    KeyRemapOption("F", KeyEvent.KEYCODE_F, "f", "KeyF"),
+    KeyRemapOption("1", KeyEvent.KEYCODE_1, "1", "Digit1"),
+    KeyRemapOption("2", KeyEvent.KEYCODE_2, "2", "Digit2"),
+    KeyRemapOption("Esc", KeyEvent.KEYCODE_ESCAPE, "Escape", "Escape"),
+    KeyRemapOption("Mouse Left (إطلاق)", KeyEvent.KEYCODE_BUTTON_R1, "MOUSE_LEFT", "MouseLeft"),
+    KeyRemapOption("Mouse Right (تصويب)", KeyEvent.KEYCODE_BUTTON_L1, "MOUSE_RIGHT", "MouseRight")
 )
 
 @Composable
 fun VirtualGamepadOverlay(
+    layout: GameControlLayout,
+    isEditMode: Boolean,
+    hapticEnabled: Boolean,
+    isArabic: Boolean,
+    onUpdateLayout: (GameControlLayout) -> Unit,
+    onSaveLayout: (GameControlLayout) -> Unit,
+    onResetLayout: () -> Unit,
+    onExitEditMode: () -> Unit,
     onDispatchKey: (androidKeyCode: Int, jsKey: String, jsCode: String, isDown: Boolean) -> Unit,
+    onMouseLookDelta: (dx: Float, dy: Float) -> Unit,
+    onMouseButton: (buttonIndex: Int, isDown: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val maxW = with(density) { maxWidth.toPx() }
-        val maxH = with(density) { maxHeight.toPx() }
+    // Force LTR inside controller overlay so D-pad / Left Stick is ALWAYS on left and Action buttons ALWAYS on right
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        val haptic = LocalHapticFeedback.current
+        var selectedButtonId by remember(layout.mode) { mutableStateOf<String?>(null) }
 
-        var dpadOffsetX by remember { mutableFloatStateOf(24f) }
-        var dpadOffsetY by remember { mutableFloatStateOf((maxH - 460f).coerceAtLeast(120f)) }
-
-        var abxyOffsetX by remember { mutableFloatStateOf((maxW - 430f).coerceAtLeast(180f)) }
-        var abxyOffsetY by remember { mutableFloatStateOf((maxH - 460f).coerceAtLeast(120f)) }
-
-        var startOffsetX by remember { mutableFloatStateOf((maxW / 2f - 140f).coerceAtLeast(80f)) }
-        var startOffsetY by remember { mutableFloatStateOf((maxH - 140f).coerceAtLeast(80f)) }
-
-        // Draggable D-Pad Cluster
-        Column(
-            modifier = Modifier
-                .offset { IntOffset(dpadOffsetX.roundToInt(), dpadOffsetY.roundToInt()) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            // Drag handle
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CosmicBackground.copy(alpha = 0.65f))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            dpadOffsetX = (dpadOffsetX + dragAmount.x).coerceIn(0f, (maxW - 360f).coerceAtLeast(0f))
-                            dpadOffsetY = (dpadOffsetY + dragAmount.y).coerceIn(0f, (maxH - 360f).coerceAtLeast(0f))
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DragIndicator,
-                    contentDescription = "Move D-Pad",
-                    tint = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                DPadButton(
-                    icon = Icons.Default.KeyboardArrowUp,
-                    contentDescription = "Up",
-                    onPressChange = { down ->
-                        onDispatchKey(KeyEvent.KEYCODE_DPAD_UP, "ArrowUp", "ArrowUp", down)
-                    }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(44.dp)) {
-                    DPadButton(
-                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Left",
-                        onPressChange = { down ->
-                            onDispatchKey(KeyEvent.KEYCODE_DPAD_LEFT, "ArrowLeft", "ArrowLeft", down)
-                        }
-                    )
-                    DPadButton(
-                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Right",
-                        onPressChange = { down ->
-                            onDispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT, "ArrowRight", "ArrowRight", down)
-                        }
-                    )
-                }
-                DPadButton(
-                    icon = Icons.Default.KeyboardArrowDown,
-                    contentDescription = "Down",
-                    onPressChange = { down ->
-                        onDispatchKey(KeyEvent.KEYCODE_DPAD_DOWN, "ArrowDown", "ArrowDown", down)
-                    }
-                )
+        fun triggerHaptic() {
+            if (hapticEnabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         }
 
-        // Draggable ABXY Cluster
-        Column(
-            modifier = Modifier
-                .offset { IntOffset(abxyOffsetX.roundToInt(), abxyOffsetY.roundToInt()) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CosmicBackground.copy(alpha = 0.65f))
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            abxyOffsetX = (abxyOffsetX + dragAmount.x).coerceIn(0f, (maxW - 360f).coerceAtLeast(0f))
-                            abxyOffsetY = (abxyOffsetY + dragAmount.y).coerceIn(0f, (maxH - 360f).coerceAtLeast(0f))
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DragIndicator,
-                    contentDescription = "Move Action Buttons",
-                    tint = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ActionCircleButton(
-                    spec = VirtualButtonSpec("Y", KeyEvent.KEYCODE_BUTTON_Y, "a", "KeyA", AccentGold),
-                    onPressChange = { down -> onDispatchKey(KeyEvent.KEYCODE_BUTTON_Y, "a", "KeyA", down) }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(42.dp)) {
-                    ActionCircleButton(
-                        spec = VirtualButtonSpec("X", KeyEvent.KEYCODE_BUTTON_X, "s", "KeyS", AccentCyan),
-                        onPressChange = { down -> onDispatchKey(KeyEvent.KEYCODE_BUTTON_X, "s", "KeyS", down) }
-                    )
-                    ActionCircleButton(
-                        spec = VirtualButtonSpec("B", KeyEvent.KEYCODE_BUTTON_B, "x", "KeyX", AccentPink),
-                        onPressChange = { down -> onDispatchKey(KeyEvent.KEYCODE_BUTTON_B, "x", "KeyX", down) }
-                    )
-                }
-                ActionCircleButton(
-                    spec = VirtualButtonSpec("A", KeyEvent.KEYCODE_BUTTON_A, "z", "KeyZ", PrimaryPurple),
-                    onPressChange = { down -> onDispatchKey(KeyEvent.KEYCODE_BUTTON_A, "z", "KeyZ", down) }
-                )
+        fun fireButton(cfg: TouchControlConfig, isDown: Boolean) {
+            if (isDown) triggerHaptic()
+            when (cfg.jsKey) {
+                "MOUSE_LEFT" -> onMouseButton(0, isDown)
+                "MOUSE_RIGHT" -> onMouseButton(2, isDown)
+                else -> onDispatchKey(cfg.androidKeyCode, cfg.jsKey, cfg.jsCode, isDown)
             }
         }
 
-        // Draggable Start / Select Pill
-        Row(
-            modifier = Modifier
-                .offset { IntOffset(startOffsetX.roundToInt(), startOffsetY.roundToInt()) }
-                .clip(RoundedCornerShape(18.dp))
-                .background(CosmicBackground.copy(alpha = 0.55f))
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        startOffsetX = (startOffsetX + dragAmount.x).coerceIn(0f, (maxW - 260f).coerceAtLeast(0f))
-                        startOffsetY = (startOffsetY + dragAmount.y).coerceIn(0f, (maxH - 100f).coerceAtLeast(0f))
-                    }
+        fun updateButton(id: String, transform: (TouchControlConfig) -> TouchControlConfig) {
+            val updated = layout.buttons.map { if (it.id == id) transform(it) else it }
+            onUpdateLayout(layout.copy(buttons = updated))
+        }
+
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val screenW = maxWidth
+            val screenH = maxHeight
+            val isLandscape = screenW > screenH
+
+            val btnSize: Dp = remember(screenW, layout.globalScale) {
+                val base = when {
+                    screenW < 380.dp -> 48.dp
+                    screenW < 580.dp -> 50.dp
+                    else -> 54.dp
                 }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PillSystemButton(
-                label = "SELECT",
-                onPressChange = { down -> onDispatchKey(KeyEvent.KEYCODE_SHIFT_RIGHT, "Shift", "ShiftRight", down) }
-            )
-            PillSystemButton(
-                label = "START",
-                onPressChange = { down -> onDispatchKey(KeyEvent.KEYCODE_ENTER, "Enter", "Enter", down) }
-            )
+                (base * layout.globalScale).coerceIn(48.dp, 72.dp)
+            }
+
+            if (layout.mode == ControlMode.PC) {
+                PcControlsLayer(
+                    layout = layout,
+                    btnSize = btnSize,
+                    screenW = screenW,
+                    screenH = screenH,
+                    isLandscape = isLandscape,
+                    isEditMode = isEditMode,
+                    selectedButtonId = selectedButtonId,
+                    onSelectButton = { selectedButtonId = it },
+                    onDragButton = { id, dxPx, dyPx ->
+                        val dxDp = with(density) { dxPx.toDp().value }
+                        val dyDp = with(density) { dyPx.toDp().value }
+                        updateButton(id) { it.copy(offsetX = it.offsetX + dxDp, offsetY = it.offsetY + dyDp) }
+                    },
+                    onFireButton = ::fireButton,
+                    onDispatchKey = { code, k, c, down ->
+                        if (down) triggerHaptic()
+                        onDispatchKey(code, k, c, down)
+                    },
+                    onMouseLookDelta = onMouseLookDelta
+                )
+            } else {
+                ConsoleControlsLayer(
+                    layout = layout,
+                    btnSize = btnSize,
+                    screenW = screenW,
+                    screenH = screenH,
+                    isLandscape = isLandscape,
+                    isEditMode = isEditMode,
+                    selectedButtonId = selectedButtonId,
+                    onSelectButton = { selectedButtonId = it },
+                    onDragButton = { id, dxPx, dyPx ->
+                        val dxDp = with(density) { dxPx.toDp().value }
+                        val dyDp = with(density) { dyPx.toDp().value }
+                        updateButton(id) { it.copy(offsetX = it.offsetX + dxDp, offsetY = it.offsetY + dyDp) }
+                    },
+                    onFireButton = ::fireButton,
+                    onDispatchKey = { code, k, c, down ->
+                        if (down) triggerHaptic()
+                        onDispatchKey(code, k, c, down)
+                    }
+                )
+            }
+
+            // Layout Editor Bar
+            if (isEditMode) {
+                val selectedBtn = layout.buttons.firstOrNull { it.id == selectedButtonId }
+                ControlLayoutEditorBar(
+                    isArabic = isArabic,
+                    layout = layout,
+                    selectedButton = selectedBtn,
+                    onGlobalScaleChange = { onUpdateLayout(layout.copy(globalScale = it)) },
+                    onGlobalAlphaChange = { onUpdateLayout(layout.copy(globalAlpha = it)) },
+                    onRemapButton = { opt ->
+                        selectedBtn?.let { sb ->
+                            updateButton(sb.id) {
+                                it.copy(
+                                    androidKeyCode = opt.androidKeyCode,
+                                    jsKey = opt.jsKey,
+                                    jsCode = opt.jsCode
+                                )
+                            }
+                        }
+                    },
+                    onReset = onResetLayout,
+                    onSaveDone = {
+                        onSaveLayout(layout)
+                        onExitEditMode()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 64.dp, start = 12.dp, end = 12.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DPadButton(
+private fun ConsoleControlsLayer(
+    layout: GameControlLayout,
+    btnSize: Dp,
+    screenW: Dp,
+    screenH: Dp,
+    isLandscape: Boolean,
+    isEditMode: Boolean,
+    selectedButtonId: String?,
+    onSelectButton: (String) -> Unit,
+    onDragButton: (String, Float, Float) -> Unit,
+    onFireButton: (TouchControlConfig, Boolean) -> Unit,
+    onDispatchKey: (Int, String, String, Boolean) -> Unit
+) {
+    // Cluster step guarantees >= 16dp edge-to-edge clearance between diagonal/opposite buttons
+    val step = btnSize + 4.dp // diagonal center distance = step * 1.414; for 48dp btn -> 52 * 1.414 = 73.5dp - 48 = 25.5dp gap!
+    val clusterExtent = step * 2 + btnSize
+    val sideMargin = 14.dp
+    val bottomMargin = if (isLandscape) 14.dp else 18.dp
+
+    // Anchor Y positions carefully to guarantee >= 16dp clearance everywhere
+    val clusterTopY = screenH - bottomMargin - clusterExtent
+    val shoulderY = if (isLandscape || screenW >= 540.dp) {
+        clusterTopY - 48.dp - 20.dp
+    } else {
+        // Portrait: L/R top -> 16dp gap -> SELECT/START -> 16dp gap -> D-Pad/ABXY
+        clusterTopY - 48.dp - 16.dp - 48.dp - 16.dp
+    }
+    val selectStartY = if (isLandscape || screenW >= 540.dp) {
+        clusterTopY + clusterExtent / 2f - 24.dp
+    } else {
+        shoulderY + 48.dp + 16.dp
+    }
+
+    val btnMap = layout.buttons.associateBy { it.id }
+    val btnL = btnMap["btn_l"] ?: TouchControlConfig("btn_l", "L", KeyEvent.KEYCODE_BUTTON_L1, "q", "KeyQ")
+    val btnR = btnMap["btn_r"] ?: TouchControlConfig("btn_r", "R", KeyEvent.KEYCODE_BUTTON_R1, "e", "KeyE")
+    val btnSelect = btnMap["btn_select"] ?: TouchControlConfig("btn_select", "SELECT", KeyEvent.KEYCODE_SHIFT_RIGHT, "Shift", "ShiftRight")
+    val btnStart = btnMap["btn_start"] ?: TouchControlConfig("btn_start", "START", KeyEvent.KEYCODE_ENTER, "Enter", "Enter")
+    val btnY = btnMap["btn_y"] ?: TouchControlConfig("btn_y", "Y", KeyEvent.KEYCODE_BUTTON_Y, "a", "KeyA")
+    val btnB = btnMap["btn_b"] ?: TouchControlConfig("btn_b", "B", KeyEvent.KEYCODE_BUTTON_B, "x", "KeyX")
+    val btnX = btnMap["btn_x"] ?: TouchControlConfig("btn_x", "X", KeyEvent.KEYCODE_BUTTON_X, "s", "KeyS")
+    val btnA = btnMap["btn_a"] ?: TouchControlConfig("btn_a", "A", KeyEvent.KEYCODE_BUTTON_A, "z", "KeyZ")
+
+    val alpha = layout.globalAlpha
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // L & R Shoulder Buttons
+        PlacedPillButton(
+            config = btnL,
+            baseX = sideMargin,
+            baseY = shoulderY,
+            width = 76.dp,
+            height = 48.dp,
+            alpha = alpha,
+            accentColor = PrimaryPurple,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnL.id,
+            onSelect = { onSelectButton(btnL.id) },
+            onDrag = { dx, dy -> onDragButton(btnL.id, dx, dy) },
+            onPressChange = { onFireButton(btnL, it) }
+        )
+
+        PlacedPillButton(
+            config = btnR,
+            baseX = screenW - sideMargin - 76.dp,
+            baseY = shoulderY,
+            width = 76.dp,
+            height = 48.dp,
+            alpha = alpha,
+            accentColor = PrimaryPurple,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnR.id,
+            onSelect = { onSelectButton(btnR.id.toString()) },
+            onDrag = { dx, dy -> onDragButton(btnR.id, dx, dy) },
+            onPressChange = { onFireButton(btnR, it) }
+        )
+
+        // SELECT & START Buttons (16dp apart in center)
+        val centerBtnW = 72.dp
+        val selectX = screenW / 2f - centerBtnW - 8.dp
+        val startX = screenW / 2f + 8.dp
+
+        PlacedPillButton(
+            config = btnSelect,
+            baseX = selectX,
+            baseY = selectStartY,
+            width = centerBtnW,
+            height = 48.dp,
+            alpha = alpha,
+            accentColor = CosmicCard,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnSelect.id,
+            onSelect = { onSelectButton(btnSelect.id) },
+            onDrag = { dx, dy -> onDragButton(btnSelect.id, dx, dy) },
+            onPressChange = { onFireButton(btnSelect, it) }
+        )
+
+        PlacedPillButton(
+            config = btnStart,
+            baseX = startX,
+            baseY = selectStartY,
+            width = centerBtnW,
+            height = 48.dp,
+            alpha = alpha,
+            accentColor = CosmicCard,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnStart.id,
+            onSelect = { onSelectButton(btnStart.id) },
+            onDrag = { dx, dy -> onDragButton(btnStart.id, dx, dy) },
+            onPressChange = { onFireButton(btnStart, it) }
+        )
+
+        // Left D-Pad Diamond (Symmetrical)
+        val dpadLeftX = sideMargin
+        DPadCell(
+            icon = Icons.Default.KeyboardArrowUp,
+            contentDescription = "Up",
+            x = dpadLeftX + step,
+            y = clusterTopY,
+            size = btnSize,
+            alpha = alpha,
+            enabled = !isEditMode,
+            onPressChange = { onDispatchKey(KeyEvent.KEYCODE_DPAD_UP, "ArrowUp", "ArrowUp", it) }
+        )
+        DPadCell(
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDescription = "Left",
+            x = dpadLeftX,
+            y = clusterTopY + step,
+            size = btnSize,
+            alpha = alpha,
+            enabled = !isEditMode,
+            onPressChange = { onDispatchKey(KeyEvent.KEYCODE_DPAD_LEFT, "ArrowLeft", "ArrowLeft", it) }
+        )
+        DPadCell(
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Right",
+            x = dpadLeftX + step * 2,
+            y = clusterTopY + step,
+            size = btnSize,
+            alpha = alpha,
+            enabled = !isEditMode,
+            onPressChange = { onDispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT, "ArrowRight", "ArrowRight", it) }
+        )
+        DPadCell(
+            icon = Icons.Default.KeyboardArrowDown,
+            contentDescription = "Down",
+            x = dpadLeftX + step,
+            y = clusterTopY + step * 2,
+            size = btnSize,
+            alpha = alpha,
+            enabled = !isEditMode,
+            onPressChange = { onDispatchKey(KeyEvent.KEYCODE_DPAD_DOWN, "ArrowDown", "ArrowDown", it) }
+        )
+
+        // Right ABXY Diamond (Symmetrical mirror of D-Pad!)
+        val abxyLeftX = screenW - sideMargin - clusterExtent
+        PlacedCircleActionButton(
+            config = btnY,
+            baseX = abxyLeftX + step,
+            baseY = clusterTopY,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentGold,
+            textColor = CosmicBackground,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnY.id,
+            onSelect = { onSelectButton(btnY.id) },
+            onDrag = { dx, dy -> onDragButton(btnY.id, dx, dy) },
+            onPressChange = { onFireButton(btnY, it) }
+        )
+        PlacedCircleActionButton(
+            config = btnX,
+            baseX = abxyLeftX,
+            baseY = clusterTopY + step,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentCyan,
+            textColor = CosmicBackground,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnX.id,
+            onSelect = { onSelectButton(btnX.id) },
+            onDrag = { dx, dy -> onDragButton(btnX.id, dx, dy) },
+            onPressChange = { onFireButton(btnX, it) }
+        )
+        PlacedCircleActionButton(
+            config = btnB,
+            baseX = abxyLeftX + step * 2,
+            baseY = clusterTopY + step,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentPink,
+            textColor = Color.White,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnB.id,
+            onSelect = { onSelectButton(btnB.id) },
+            onDrag = { dx, dy -> onDragButton(btnB.id, dx, dy) },
+            onPressChange = { onFireButton(btnB, it) }
+        )
+        PlacedCircleActionButton(
+            config = btnA,
+            baseX = abxyLeftX + step,
+            baseY = clusterTopY + step * 2,
+            size = btnSize,
+            alpha = alpha,
+            color = PrimaryPurple,
+            textColor = Color.White,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnA.id,
+            onSelect = { onSelectButton(btnA.id) },
+            onDrag = { dx, dy -> onDragButton(btnA.id, dx, dy) },
+            onPressChange = { onFireButton(btnA, it) }
+        )
+    }
+}
+
+@Composable
+private fun PcControlsLayer(
+    layout: GameControlLayout,
+    btnSize: Dp,
+    screenW: Dp,
+    screenH: Dp,
+    isLandscape: Boolean,
+    isEditMode: Boolean,
+    selectedButtonId: String?,
+    onSelectButton: (String) -> Unit,
+    onDragButton: (String, Float, Float) -> Unit,
+    onFireButton: (TouchControlConfig, Boolean) -> Unit,
+    onDispatchKey: (Int, String, String, Boolean) -> Unit,
+    onMouseLookDelta: (dx: Float, dy: Float) -> Unit
+) {
+    val alpha = layout.globalAlpha
+    val btnMap = layout.buttons.associateBy { it.id }
+    val btnJump = btnMap["pc_jump"] ?: TouchControlConfig("pc_jump", "قفز", KeyEvent.KEYCODE_SPACE, " ", "Space")
+    val btnFire = btnMap["pc_fire"] ?: TouchControlConfig("pc_fire", "إطلاق", KeyEvent.KEYCODE_BUTTON_R1, "MOUSE_LEFT", "MouseLeft")
+    val btnAim = btnMap["pc_aim"] ?: TouchControlConfig("pc_aim", "تصويب", KeyEvent.KEYCODE_BUTTON_L1, "MOUSE_RIGHT", "MouseRight")
+    val btnReload = btnMap["pc_reload"] ?: TouchControlConfig("pc_reload", "تلقيم", KeyEvent.KEYCODE_R, "r", "KeyR")
+    val btnCrouch = btnMap["pc_crouch"] ?: TouchControlConfig("pc_crouch", "انحناء", KeyEvent.KEYCODE_CTRL_LEFT, "Control", "ControlLeft")
+    val btnSwitch = btnMap["pc_switch"] ?: TouchControlConfig("pc_switch", "سلاح", KeyEvent.KEYCODE_1, "1", "Digit1")
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Right half camera look touchpad (for FPS / PC games like IGI 1)
+        if (!isEditMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxWidth(0.5f)
+                    .fillMaxHeight(0.75f)
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            onMouseLookDelta(dragAmount.x * 1.35f, dragAmount.y * 1.35f)
+                        }
+                    }
+            )
+        }
+
+        // Left Analog Joystick for WASD movement
+        val stickSize = if (isLandscape) 128.dp else 118.dp
+        VirtualWasdJoystick(
+            size = stickSize,
+            alpha = alpha,
+            onUpdateKeys = { w, a, s, d ->
+                onDispatchKey(KeyEvent.KEYCODE_W, "w", "KeyW", w)
+                onDispatchKey(KeyEvent.KEYCODE_A, "a", "KeyA", a)
+                onDispatchKey(KeyEvent.KEYCODE_S, "s", "KeyS", s)
+                onDispatchKey(KeyEvent.KEYCODE_D, "d", "KeyD", d)
+            },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 20.dp, bottom = 24.dp)
+        )
+
+        // ESC / TAB top-left & top-right quick PC buttons
+        val rightEdge = screenW - 16.dp
+        val bottomY = screenH - 20.dp - btnSize
+        val step = btnSize + 16.dp // Guaranteed >= 16dp separation!
+
+        // Fire (bottom-right)
+        PlacedCircleActionButton(
+            config = btnFire,
+            baseX = rightEdge - btnSize,
+            baseY = bottomY,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentPink,
+            textColor = Color.White,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnFire.id,
+            onSelect = { onSelectButton(btnFire.id) },
+            onDrag = { dx, dy -> onDragButton(btnFire.id, dx, dy) },
+            onPressChange = { onFireButton(btnFire, it) }
+        )
+
+        // Jump (left of Fire)
+        PlacedCircleActionButton(
+            config = btnJump,
+            baseX = rightEdge - btnSize - step,
+            baseY = bottomY,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentCyan,
+            textColor = CosmicBackground,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnJump.id,
+            onSelect = { onSelectButton(btnJump.id) },
+            onDrag = { dx, dy -> onDragButton(btnJump.id, dx, dy) },
+            onPressChange = { onFireButton(btnJump, it) }
+        )
+
+        // Aim (above Fire)
+        PlacedCircleActionButton(
+            config = btnAim,
+            baseX = rightEdge - btnSize,
+            baseY = bottomY - step,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentGold,
+            textColor = CosmicBackground,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnAim.id,
+            onSelect = { onSelectButton(btnAim.id) },
+            onDrag = { dx, dy -> onDragButton(btnAim.id, dx, dy) },
+            onPressChange = { onFireButton(btnAim, it) }
+        )
+
+        // Reload (above Jump)
+        PlacedCircleActionButton(
+            config = btnReload,
+            baseX = rightEdge - btnSize - step,
+            baseY = bottomY - step,
+            size = btnSize,
+            alpha = alpha,
+            color = PrimaryPurple,
+            textColor = Color.White,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnReload.id,
+            onSelect = { onSelectButton(btnReload.id) },
+            onDrag = { dx, dy -> onDragButton(btnReload.id, dx, dy) },
+            onPressChange = { onFireButton(btnReload, it) }
+        )
+
+        // Crouch (left of Jump)
+        PlacedCircleActionButton(
+            config = btnCrouch,
+            baseX = rightEdge - btnSize - step * 2,
+            baseY = bottomY,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentOrange,
+            textColor = CosmicBackground,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnCrouch.id,
+            onSelect = { onSelectButton(btnCrouch.id) },
+            onDrag = { dx, dy -> onDragButton(btnCrouch.id, dx, dy) },
+            onPressChange = { onFireButton(btnCrouch, it) }
+        )
+
+        // Switch Weapon (above Crouch)
+        PlacedCircleActionButton(
+            config = btnSwitch,
+            baseX = rightEdge - btnSize - step * 2,
+            baseY = bottomY - step,
+            size = btnSize,
+            alpha = alpha,
+            color = AccentGreen,
+            textColor = CosmicBackground,
+            isEditMode = isEditMode,
+            isSelected = selectedButtonId == btnSwitch.id,
+            onSelect = { onSelectButton(btnSwitch.id) },
+            onDrag = { dx, dy -> onDragButton(btnSwitch.id, dx, dy) },
+            onPressChange = { onFireButton(btnSwitch, it) }
+        )
+    }
+}
+
+@Composable
+private fun VirtualWasdJoystick(
+    size: Dp,
+    alpha: Float,
+    onUpdateKeys: (w: Boolean, a: Boolean, s: Boolean, d: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val radiusPx = with(density) { (size / 2f).toPx() }
+    val maxThumbTravel = radiusPx * 0.6f
+    var knobX by remember { mutableFloatStateOf(0f) }
+    var knobY by remember { mutableFloatStateOf(0f) }
+    var activeState by remember { mutableStateOf(listOf(false, false, false, false)) }
+
+    fun emitDirection(x: Float, y: Float) {
+        val threshold = maxThumbTravel * 0.35f
+        val w = y < -threshold
+        val s = y > threshold
+        val a = x < -threshold
+        val d = x > threshold
+        val next = listOf(w, a, s, d)
+        if (next != activeState) {
+            activeState = next
+            onUpdateKeys(w, a, s, d)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .alpha(alpha)
+            .clip(CircleShape)
+            .background(CosmicBackground.copy(alpha = 0.55f))
+            .border(2.dp, AccentCyan.copy(alpha = 0.65f), CircleShape)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = {
+                        knobX = 0f
+                        knobY = 0f
+                        emitDirection(0f, 0f)
+                    },
+                    onDragCancel = {
+                        knobX = 0f
+                        knobY = 0f
+                        emitDirection(0f, 0f)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val nx = knobX + dragAmount.x
+                        val ny = knobY + dragAmount.y
+                        val dist = hypot(nx, ny)
+                        if (dist > maxThumbTravel && dist > 0f) {
+                            knobX = nx * (maxThumbTravel / dist)
+                            knobY = ny * (maxThumbTravel / dist)
+                        } else {
+                            knobX = nx
+                            knobY = ny
+                        }
+                        emitDirection(knobX, knobY)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "WASD",
+            color = Color.White.copy(alpha = 0.35f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(knobX.roundToInt(), knobY.roundToInt()) }
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(PrimaryPurple)
+                .border(2.dp, Color.White, CircleShape)
+        )
+    }
+}
+
+@Composable
+private fun DPadCell(
     icon: ImageVector,
     contentDescription: String,
+    x: Dp,
+    y: Dp,
+    size: Dp,
+    alpha: Float,
+    enabled: Boolean,
     onPressChange: (Boolean) -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
-
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) AccentCyan.copy(alpha = 0.85f) else CosmicBackground.copy(alpha = 0.55f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .pointerInput(Unit) {
+            .offset(x = x, y = y)
+            .size(size)
+            .alpha(alpha)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (pressed) AccentCyan else CosmicCard.copy(alpha = 0.85f))
+            .border(1.5.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     pressed = true
@@ -261,66 +742,251 @@ private fun DPadButton(
 }
 
 @Composable
-private fun ActionCircleButton(
-    spec: VirtualButtonSpec,
+private fun PlacedCircleActionButton(
+    config: TouchControlConfig,
+    baseX: Dp,
+    baseY: Dp,
+    size: Dp,
+    alpha: Float,
+    color: Color,
+    textColor: Color,
+    isEditMode: Boolean,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onDrag: (Float, Float) -> Unit,
     onPressChange: (Boolean) -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
-
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .offset(x = baseX + config.offsetX.dp, y = baseY + config.offsetY.dp)
+            .size(size)
+            .alpha(alpha)
             .clip(CircleShape)
-            .background(if (pressed) spec.color else spec.color.copy(alpha = 0.55f))
-            .border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape)
-            .pointerInput(spec.label) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
-                    onPressChange(true)
-                    waitForUpOrCancellation()
-                    pressed = false
-                    onPressChange(false)
+            .background(if (pressed) color else color.copy(alpha = 0.88f))
+            .border(
+                width = if (isSelected) 2.5.dp else 1.5.dp,
+                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.45f),
+                shape = CircleShape
+            )
+            .pointerInput(isEditMode, config.id) {
+                if (isEditMode) {
+                    detectDragGestures(
+                        onDragStart = { onSelect() },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            onDrag(dragAmount.x, dragAmount.y)
+                        }
+                    )
+                } else {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        onPressChange(true)
+                        waitForUpOrCancellation()
+                        pressed = false
+                        onPressChange(false)
+                    }
                 }
-            },
+            }
+            .let { if (isEditMode) it.clickable { onSelect() } else it },
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = spec.label,
-            color = Color.White,
+            text = config.label,
+            color = textColor,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 15.sp
+            fontSize = if (config.label.length > 2) 11.sp else 16.sp,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun PillSystemButton(
-    label: String,
+private fun PlacedPillButton(
+    config: TouchControlConfig,
+    baseX: Dp,
+    baseY: Dp,
+    width: Dp,
+    height: Dp,
+    alpha: Float,
+    accentColor: Color,
+    isEditMode: Boolean,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onDrag: (Float, Float) -> Unit,
     onPressChange: (Boolean) -> Unit
 ) {
     var pressed by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (pressed) PrimaryPurple else Color.White.copy(alpha = 0.22f))
-            .pointerInput(label) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
-                    onPressChange(true)
-                    waitForUpOrCancellation()
-                    pressed = false
-                    onPressChange(false)
+            .offset(x = baseX + config.offsetX.dp, y = baseY + config.offsetY.dp)
+            .size(width = width, height = height)
+            .alpha(alpha)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (pressed) AccentCyan else accentColor.copy(alpha = 0.9f))
+            .border(
+                width = if (isSelected) 2.5.dp else 1.5.dp,
+                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .pointerInput(isEditMode, config.id) {
+                if (isEditMode) {
+                    detectDragGestures(
+                        onDragStart = { onSelect() },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            onDrag(dragAmount.x, dragAmount.y)
+                        }
+                    )
+                } else {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        onPressChange(true)
+                        waitForUpOrCancellation()
+                        pressed = false
+                        onPressChange(false)
+                    }
                 }
             }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .let { if (isEditMode) it.clickable { onSelect() } else it },
+        contentAlignment = Alignment.Center
     ) {
         Text(
-            text = label,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
+            text = config.label,
+            color = if (pressed) CosmicBackground else Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 12.sp
         )
+    }
+}
+
+@Composable
+private fun ControlLayoutEditorBar(
+    isArabic: Boolean,
+    layout: GameControlLayout,
+    selectedButton: TouchControlConfig?,
+    onGlobalScaleChange: (Float) -> Unit,
+    onGlobalAlphaChange: (Float) -> Unit,
+    onRemapButton: (KeyRemapOption) -> Unit,
+    onReset: () -> Unit,
+    onSaveDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var remapMenuOpen by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("control_layout_editor_bar"),
+        shape = RoundedCornerShape(20.dp),
+        color = CosmicBackground.copy(alpha = 0.95f),
+        shadowElevation = 8.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (isArabic) "محرر التخطيط (اسحب أي زر)" else "Layout Editor (Drag buttons)",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onReset) {
+                        Icon(Icons.Default.RestartAlt, contentDescription = null, tint = AccentGold, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(if (isArabic) "افتراضي" else "Reset", color = AccentGold)
+                    }
+                    TextButton(onClick = onSaveDone) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(if (isArabic) "حفظ" else "Save", color = AccentCyan)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (isArabic) "الحجم" else "Size",
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.width(44.dp)
+                )
+                Slider(
+                    value = layout.globalScale,
+                    onValueChange = onGlobalScaleChange,
+                    valueRange = 0.85f..1.35f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = AccentCyan, activeTrackColor = PrimaryPurple)
+                )
+                Text(
+                    text = if (isArabic) "شفافية" else "Alpha",
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.width(44.dp)
+                )
+                Slider(
+                    value = layout.globalAlpha,
+                    onValueChange = onGlobalAlphaChange,
+                    valueRange = 0.35f..1.0f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(thumbColor = AccentGold, activeTrackColor = PrimaryPurple)
+                )
+            }
+
+            if (selectedButton != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isArabic) {
+                            "الزر: ${selectedButton.label} ← (${selectedButton.jsCode})"
+                        } else {
+                            "Button: ${selectedButton.label} -> (${selectedButton.jsCode})"
+                        },
+                        color = AccentGold,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Box {
+                        TextButton(onClick = { remapMenuOpen = true }) {
+                            Text(if (isArabic) "تغيير المفتاح" else "Remap Key", color = AccentCyan)
+                        }
+                        DropdownMenu(
+                            expanded = remapMenuOpen,
+                            onDismissRequest = { remapMenuOpen = false }
+                        ) {
+                            availableKeyRemapOptions.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text(opt.label) },
+                                    onClick = {
+                                        remapMenuOpen = false
+                                        onRemapButton(opt)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

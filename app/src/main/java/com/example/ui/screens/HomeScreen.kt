@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,7 @@ fun HomeScreen(
     onPlaySite: (GameSite) -> Unit,
     onPlayOffline: (OfflineGame) -> Unit,
     onPlayHistoryItem: (PlayHistoryEntity) -> Unit,
+    onOpenAiAssistant: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val filteredSites = remember(searchQuery, sites) {
@@ -89,6 +91,10 @@ fun HomeScreen(
         }
     }
 
+    val featuredPcSites = remember(sites) {
+        sites.filter { it.featuredBadge != null || it.requiresPcControls }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -96,18 +102,48 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Header
+        // Header with AI Assistant pill
         item {
-            Text(
-                text = "GameVerse",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 26.sp
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "GameVerse",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 26.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenAiAssistant)
+                        .testTag("home_ai_assistant_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = AccentGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isArabic) "مساعد الألعاب AI" else "AI Assistant",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AccentCyan
+                        )
+                    }
+                }
+            }
         }
 
         // Search bar
@@ -241,6 +277,84 @@ fun HomeScreen(
                             bodyColor = Color.White,
                             dpadColor = PrimaryPurple
                         )
+                    }
+                }
+            }
+
+            // Featured Classic PC Strip (IGI 1, Easy Games, Play-Games)
+            if (featuredPcSites.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isArabic) "ألعاب كمبيوتر كلاسيكية مميزة" else "Featured Classic PC Games",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(featuredPcSites, key = { "feat_${it.id}" }) { site ->
+                                Surface(
+                                    modifier = Modifier
+                                        .width(196.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { onPlaySite(site) },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(site.accentColor()),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = site.initialLetter(),
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = CosmicBackground
+                                                )
+                                            }
+                                            site.featuredBadge?.let { badge ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = AccentGold.copy(alpha = 0.22f)
+                                                ) {
+                                                    Text(
+                                                        text = badge,
+                                                        color = AccentGold,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = site.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = (if (isArabic) site.descriptionAr else site.descriptionEn)
+                                                ?: (if (isArabic) site.category.arabicLabel else site.category.englishLabel),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
