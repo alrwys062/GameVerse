@@ -34,25 +34,23 @@ jobs:
           fi
           test -f ./debug.keystore
 
-      - name: Ensure OkHttp dependency
+      - name: Show okhttp lines (diagnostic)
+        run: grep -n "okhttp" app/build.gradle* || echo "no okhttp lines found"
+
+      - name: Create dependency init script
         run: |
-          for f in app/build.gradle.kts app/build.gradle; do
-            [ -f "$f" ] || continue
-            if grep -q "okhttp" "$f"; then
-              echo "OkHttp already declared in $f"
-            else
-              if [[ "$f" == *.kts ]]; then
-                DEP='    implementation("com.squareup.okhttp3:okhttp:4.12.0")'
-              else
-                DEP="    implementation 'com.squareup.okhttp3:okhttp:4.12.0'"
-              fi
-              sed -i "0,/^dependencies[[:space:]]*{/s//&\n$DEP/" "$f"
-            fi
-            grep -q "okhttp" "$f" || { echo "Could not add OkHttp to $f"; exit 1; }
-          done
+          cat > "$RUNNER_TEMP/okhttp.init.gradle" <<'EOF'
+          allprojects {
+              afterEvaluate { p ->
+                  if (p.plugins.hasPlugin('com.android.application')) {
+                      p.dependencies.add('implementation', 'com.squareup.okhttp3:okhttp:4.12.0')
+                  }
+              }
+          }
+          EOF
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: gradle --init-script "$RUNNER_TEMP/okhttp.init.gradle" :app:assembleDebug --stacktrace --no-daemon
 
       - name: Verify debug APK output
         run: |
