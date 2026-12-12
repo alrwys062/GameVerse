@@ -287,5 +287,7 @@ data class AppSettings(
     val soundEnabled: Boolean = true,
     // Active Profile & External Devices
     val activeProfileId: String = "profile_gamepad_pro",
-    val disconnectAlertEnabled: Boolean = true
+    val disconnectAlertEnabled: Boolean = true,
+    // Gemini REST Model (used when user supplies their own Gemini API key)
+    val geminiRestModel: String = "gemini-2.5-flash"
 )

@@ -53,6 +53,7 @@ class SettingsDataStore(private val context: Context) {
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val DISCONNECT_ALERT_ENABLED = booleanPreferencesKey("disconnect_alert_enabled")
+        val GEMINI_REST_MODEL = stringPreferencesKey("gemini_rest_model")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -83,7 +84,8 @@ class SettingsDataStore(private val context: Context) {
             aspectRatio = prefs[Keys.ASPECT_RATIO] ?: AspectRatioMode.FIT.name,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID] ?: "profile_gamepad_pro",
-            disconnectAlertEnabled = prefs[Keys.DISCONNECT_ALERT_ENABLED] ?: true
+            disconnectAlertEnabled = prefs[Keys.DISCONNECT_ALERT_ENABLED] ?: true,
+            geminiRestModel = prefs[Keys.GEMINI_REST_MODEL] ?: "gemini-2.5-flash"
         )
     }
 
@@ -116,6 +118,7 @@ class SettingsDataStore(private val context: Context) {
             p[Keys.SOUND_ENABLED] = s.soundEnabled
             p[Keys.ACTIVE_PROFILE_ID] = s.activeProfileId
             p[Keys.DISCONNECT_ALERT_ENABLED] = s.disconnectAlertEnabled
+            p[Keys.GEMINI_REST_MODEL] = s.geminiRestModel
         }
     }
 
@@ -148,6 +151,10 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setSoundEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.SOUND_ENABLED] = enabled } }
     suspend fun setActiveProfileId(profileId: String) { context.dataStore.edit { it[Keys.ACTIVE_PROFILE_ID] = profileId } }
     suspend fun setDisconnectAlertEnabled(enabled: Boolean) { context.dataStore.edit { it[Keys.DISCONNECT_ALERT_ENABLED] = enabled } }
+    suspend fun setGeminiRestModel(model: String) {
+        val clean = model.trim().ifBlank { "gemini-2.5-flash" }
+        context.dataStore.edit { it[Keys.GEMINI_REST_MODEL] = clean }
+    }
 
     suspend fun enableParentalLock(pin: String) {
         val hash = hashPin(pin)

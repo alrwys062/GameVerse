@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AppSettings
 import com.example.data.model.AspectRatioMode
 import com.example.data.model.GamepadProfile
@@ -123,6 +125,8 @@ fun SettingsScreen(
     var showVerifyToDisablePin by remember { mutableStateOf(false) }
     var showGamepadDialog by remember { mutableStateOf(false) }
     var geminiKeyInput by remember { mutableStateOf("") }
+    var modelInput by remember(settings.geminiRestModel) { mutableStateOf(settings.geminiRestModel) }
+    val keyTestState by viewModel.keyTestState.collectAsStateWithLifecycle()
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -490,9 +494,15 @@ fun SettingsScreen(
             )
         }
 
-        // 6. AI (Gemini API Key Encrypted)
+        // 6. AI (Dual Mode: Encrypted Gemini REST API Key OR Firebase AI Logic Fallback)
         item { SectionTitle(if (isArabic) "6. الذكاء الاصطناعي (Gemini AI)" else "6. Artificial Intelligence") }
         item {
+            val presetModels = listOf(
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.5-pro",
+                "gemini-2.0-flash"
+            )
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -509,23 +519,48 @@ fun SettingsScreen(
                         Icon(Icons.Default.Key, contentDescription = null, tint = AccentGold)
                         Text(
                             text = if (hasGeminiKey) {
-                                if (isArabic) "مفتاح Gemini API محفوظ ومشفّر محلياً ✓" else "Gemini API key encrypted & saved ✓"
+                                if (isArabic) {
+                                    "الوضع النشط: مفتاح Gemini API المباشر (مشفّر) ✓"
+                                } else {
+                                    "Active Mode: Direct Gemini API Key (Encrypted) ✓"
+                                }
                             } else {
-                                if (isArabic) "أدخل مفتاح Gemini API (يُحفظ مشفّراً على جهازك)" else "Enter Gemini API Key (encrypted locally)"
+                                if (isArabic) {
+                                    "الوضع النشط: Firebase AI Logic التلقائي ✓"
+                                } else {
+                                    "Active Mode: Automatic Firebase AI Logic ✓"
+                                }
                             },
-                            color = if (hasGeminiKey) AccentGreen else AccentGold,
+                            color = if (hasGeminiKey) AccentGreen else AccentCyan,
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
+                    Text(
+                        text = if (isArabic) {
+                            "أدخل مفتاح Gemini API لاستخدام واجهة REST الرسمية مباشرةً (يُشفّر عبر Android Keystore)، أو اتركه فارغاً لاستخدام Firebase AI Logic تلقائياً."
+                        } else {
+                            "Enter a Gemini API key to route via official REST API (encrypted with Android Keystore), or leave empty to use Firebase AI Logic."
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
                     OutlinedTextField(
                         value = geminiKeyInput,
                         onValueChange = { geminiKeyInput = it },
-                        label = { Text("Gemini API Key") },
+                        label = { Text(if (isArabic) "مفتاح Gemini API (اختياري)" else "Gemini API Key (Optional)") },
+                        placeholder = { Text("AIza...") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("gemini_key_input")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gemini_key_input")
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(
                             onClick = {
                                 if (geminiKeyInput.isNotBlank()) {
@@ -533,23 +568,130 @@ fun SettingsScreen(
                                     geminiKeyInput = ""
                                 }
                             },
+                            enabled = geminiKeyInput.isNotBlank() && !keyTestState.isTesting,
                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_gemini_key_button")
                         ) {
-                            Text(if (isArabic) "حفظ مشفّر" else "Save Encrypted")
+                            Text(if (isArabic) "حفظ مشفّر" else "Save Encrypted", maxLines = 1)
                         }
-                        if (hasGeminiKey) {
-                            OutlinedButton(
-                                onClick = viewModel::clearGeminiApiKey,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(if (isArabic) "حذف المفتاح" else "Clear Key", color = AccentPink)
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.testGeminiApiKey(
+                                    rawKeyInput = geminiKeyInput.takeIf { it.isNotBlank() },
+                                    modelOverride = modelInput.takeIf { it.isNotBlank() }
+                                )
+                            },
+                            enabled = !keyTestState.isTesting && (geminiKeyInput.isNotBlank() || hasGeminiKey),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("test_gemini_key_button")
+                        ) {
+                            if (keyTestState.isTesting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = AccentCyan
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
+                            Text(
+                                text = if (isArabic) "اختبار المفتاح" else "Test Key",
+                                color = AccentCyan,
+                                maxLines = 1
+                            )
                         }
                     }
+
+                    keyTestState.message?.let { msg ->
+                        val bg = if (keyTestState.isSuccess) AccentGreen.copy(alpha = 0.16f) else AccentPink.copy(alpha = 0.16f)
+                        val fg = if (keyTestState.isSuccess) AccentGreen else AccentPink
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = bg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("gemini_key_test_result")
+                        ) {
+                            Text(
+                                text = msg,
+                                color = fg,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (hasGeminiKey) {
+                        OutlinedButton(
+                            onClick = viewModel::clearGeminiApiKey,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("clear_gemini_key_button")
+                        ) {
+                            Text(
+                                text = if (isArabic) "حذف المفتاح والعودة لـ Firebase AI Logic" else "Clear Key & Use Firebase AI Logic",
+                                color = AccentPink
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (isArabic) "نموذج Gemini لمفتاحك (REST):" else "Gemini Model (for your API key):",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presetModels.forEach { preset ->
+                            val selected = settings.geminiRestModel.equals(preset, ignoreCase = true)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    modelInput = preset
+                                    viewModel.setGeminiRestModel(preset)
+                                },
+                                label = { Text(preset) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AccentCyan,
+                                    selectedLabelColor = CosmicBackground
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = modelInput,
+                            onValueChange = { modelInput = it },
+                            label = { Text(if (isArabic) "اسم النموذج" else "Model Name") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("gemini_model_input")
+                        )
+                        Button(
+                            onClick = { viewModel.setGeminiRestModel(modelInput) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentCyan, contentColor = CosmicBackground),
+                            modifier = Modifier.testTag("save_gemini_model_button")
+                        ) {
+                            Text(if (isArabic) "حفظ" else "Save")
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = onOpenAiAssistant,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_ai_assistant_settings")
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = AccentGold, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))

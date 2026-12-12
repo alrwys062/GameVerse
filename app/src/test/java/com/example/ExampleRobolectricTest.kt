@@ -237,15 +237,24 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `gemini ai service returns graceful error when api key is missing`() = runTest {
+    fun `gemini ai service supports custom model config and key validation cleanly`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val keyManager = SecureKeyManager(context)
-        keyManager.clearGeminiApiKey()
-        val service = GeminiAiService(context, keyManager)
-        val result = service.recommendGames("action", emptyList(), emptyList(), isArabic = true)
-        assertTrue(result is AiResult.Error)
-        val err = result as AiResult.Error
-        assertTrue(err.messageAr.contains("Gemini"))
+        val settingsStore = SettingsDataStore(context)
+        settingsStore.setGeminiRestModel("gemini-2.5-pro")
+        assertEquals("gemini-2.5-pro", settingsStore.getCurrent().geminiRestModel)
+
+        val service = GeminiAiService(context, keyManager, settingsStore)
+        assertEquals("gemini-2.5-flash", service.sanitizeModelName(""))
+        assertEquals("gemini-2.5-pro", service.sanitizeModelName("models/gemini-2.5-pro"))
+
+        val emptyTestResult = service.testApiKey(rawKeyOverride = "")
+        assertTrue(emptyTestResult is AiResult.Error)
+        val emptyErr = emptyTestResult as AiResult.Error
+        assertTrue(emptyErr.messageAr.contains("Gemini"))
+
+        val translateErr = service.translatePageTextToArabic("")
+        assertTrue(translateErr is AiResult.Error)
     }
 
     @Test

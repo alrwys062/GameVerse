@@ -58,6 +58,12 @@ data class AiAssistantUiState(
     val suggestedControlPreset: AiControlSuggestion? = null
 )
 
+data class KeyTestUiState(
+    val isTesting: Boolean = false,
+    val isSuccess: Boolean = false,
+    val message: String? = null
+)
+
 class GameVerseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = GameDatabase.getInstance(application)
@@ -74,7 +80,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         bookmarkDao = database.bookmarkDao(),
         downloadDao = database.downloadDao()
     )
-    val geminiAiService = GeminiAiService(application, secureKeyManager)
+    val geminiAiService = GeminiAiService(application, secureKeyManager, settingsStore)
 
     val settings: StateFlow<AppSettings> = settingsStore.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -146,6 +152,9 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _aiState = MutableStateFlow(AiAssistantUiState())
     val aiState: StateFlow<AiAssistantUiState> = _aiState.asStateFlow()
+
+    private val _keyTestState = MutableStateFlow(KeyTestUiState())
+    val keyTestState: StateFlow<KeyTestUiState> = _keyTestState.asStateFlow()
 
     private val inputManager = application.getSystemService(Context.INPUT_SERVICE) as? InputManager
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
@@ -485,10 +494,11 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveGeminiApiKey(key: String) {
         viewModelScope.launch {
             secureKeyManager.saveGeminiApiKey(key)
+            _keyTestState.value = KeyTestUiState()
             _statusBannerMessage.value = if (settings.value.isArabicRtl) {
-                "تم تشفير وحفظ مفتاح Gemini API على جهازك بنجاح"
+                "تم تشفير وحفظ مفتاح Gemini API باستخدام Android Keystore ✓"
             } else {
-                "Gemini API key encrypted and saved locally"
+                "Gemini API key encrypted & saved via Android Keystore ✓"
             }
         }
     }
@@ -496,10 +506,50 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearGeminiApiKey() {
         viewModelScope.launch {
             secureKeyManager.clearGeminiApiKey()
+            _keyTestState.value = KeyTestUiState()
             _statusBannerMessage.value = if (settings.value.isArabicRtl) {
-                "تم حذف مفتاح Gemini API"
+                "تم حذف المفتاح — تم الرجوع تلقائياً إلى Firebase AI Logic"
             } else {
-                "Gemini API key cleared"
+                "Gemini API key cleared — switched back to Firebase AI Logic"
+            }
+        }
+    }
+
+    fun setGeminiRestModel(modelName: String) {
+        viewModelScope.launch {
+            val sanitized = geminiAiService.sanitizeModelName(modelName)
+            settingsStore.setGeminiRestModel(sanitized)
+            _statusBannerMessage.value = if (settings.value.isArabicRtl) {
+                "تم اعتماد النموذج: $sanitized"
+            } else {
+                "Gemini model updated: $sanitized"
+            }
+        }
+    }
+
+    fun testGeminiApiKey(rawKeyInput: String? = null, modelOverride: String? = null) {
+        val isArabic = settings.value.isArabicRtl
+        viewModelScope.launch {
+            _keyTestState.value = KeyTestUiState(isTesting = true)
+            when (val res = geminiAiService.testApiKey(rawKeyInput, modelOverride)) {
+                is AiResult.Success -> {
+                    _keyTestState.value = KeyTestUiState(
+                        isTesting = false,
+                        isSuccess = true,
+                        message = if (isArabic) {
+                            "المفتاح يعمل (${res.data}) ✓"
+                        } else {
+                            "API key works (${res.data}) ✓"
+                        }
+                    )
+                }
+                is AiResult.Error -> {
+                    _keyTestState.value = KeyTestUiState(
+                        isTesting = false,
+                        isSuccess = false,
+                        message = if (isArabic) res.messageAr else res.messageEn
+                    )
+                }
             }
         }
     }
@@ -569,7 +619,7 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // --- Gemini AI Assistant Actions ---
+    // --- Gemini AI Assistant Actions (Firebase AI Logic) ---
 
     fun clearAiState() {
         _aiState.value = AiAssistantUiState()
@@ -579,7 +629,10 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         val isArabic = settings.value.isArabicRtl
         viewModelScope.launch {
             _aiState.value = AiAssistantUiState(isLoading = true)
-            when (val res = geminiAiService.recommendGames(prompt, sites.value, offlineGames.value, isArabic)) {
+            val res = geminiAiService.recommendGames(prompt, sites.value, offlineGames.value, isArabic) { partial ->
+                _aiState.value = AiAssistantUiState(isLoading = false, responseText = partial)
+            }
+            when (res) {
                 is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
                 is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
             }
@@ -590,7 +643,10 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         val isArabic = settings.value.isArabicRtl
         viewModelScope.launch {
             _aiState.value = AiAssistantUiState(isLoading = true)
-            when (val res = geminiAiService.smartSearch(query, sites.value, offlineGames.value, isArabic)) {
+            val res = geminiAiService.smartSearch(query, sites.value, offlineGames.value, isArabic) { partial ->
+                _aiState.value = AiAssistantUiState(isLoading = false, responseText = partial)
+            }
+            when (res) {
                 is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
                 is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
             }
@@ -601,7 +657,12 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         val isArabic = settings.value.isArabicRtl
         viewModelScope.launch {
             _aiState.value = AiAssistantUiState(isLoading = true)
-            when (val res = geminiAiService.explainControlsAndSuggestPreset(title, urlOrType, isArabic)) {
+            val res = geminiAiService.explainControlsAndSuggestPreset(title, urlOrType, isArabic) { partial ->
+                if (partial.isNotBlank()) {
+                    _aiState.value = AiAssistantUiState(isLoading = false, responseText = partial)
+                }
+            }
+            when (res) {
                 is AiResult.Success -> _aiState.value = AiAssistantUiState(
                     responseText = res.data.explanation,
                     suggestedControlPreset = res.data
@@ -615,7 +676,10 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         val isArabic = settings.value.isArabicRtl
         viewModelScope.launch {
             _aiState.value = AiAssistantUiState(isLoading = true)
-            when (val res = geminiAiService.translatePageTextToArabic(pageText)) {
+            val res = geminiAiService.translatePageTextToArabic(pageText) { partial ->
+                _aiState.value = AiAssistantUiState(isLoading = false, responseText = partial)
+            }
+            when (res) {
                 is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
                 is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
             }
@@ -626,7 +690,10 @@ class GameVerseViewModel(application: Application) : AndroidViewModel(applicatio
         val isArabic = settings.value.isArabicRtl
         viewModelScope.launch {
             _aiState.value = AiAssistantUiState(isLoading = true)
-            when (val res = geminiAiService.troubleshootPlayback(issue, contextInfo, isArabic)) {
+            val res = geminiAiService.troubleshootPlayback(issue, contextInfo, isArabic) { partial ->
+                _aiState.value = AiAssistantUiState(isLoading = false, responseText = partial)
+            }
+            when (res) {
                 is AiResult.Success -> _aiState.value = AiAssistantUiState(responseText = res.data)
                 is AiResult.Error -> _aiState.value = AiAssistantUiState(errorText = if (isArabic) res.messageAr else res.messageEn)
             }

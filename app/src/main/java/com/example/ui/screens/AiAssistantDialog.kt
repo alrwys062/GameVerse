@@ -89,32 +89,20 @@ fun AiAssistantDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (!hasGeminiKey) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = AccentGold.copy(alpha = 0.16f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = if (isArabic) {
-                                    "أضف مفتاح Gemini API الخاص بك في الإعدادات لتفعيل الذكاء الاصطناعي."
-                                } else {
-                                    "Enter your Gemini API key in Settings to enable AI features."
-                                },
-                                color = AccentGold,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            TextButton(onClick = {
-                                onDismiss()
-                                onOpenSettingsForKey()
-                            }) {
-                                Text(if (isArabic) "الانتقال إلى الإعدادات ←" else "Go to Settings ->", color = AccentCyan)
-                            }
-                        }
-                    }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = (if (hasGeminiKey) AccentGreen else AccentCyan).copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = if (hasGeminiKey) {
+                            if (isArabic) "يعمل بمفتاح Gemini API المباشر ✓" else "Using Direct Gemini API Key ✓"
+                        } else {
+                            if (isArabic) "يعمل عبر Firebase AI Logic ✓" else "Using Firebase AI Logic ✓"
+                        },
+                        color = if (hasGeminiKey) AccentGreen else AccentCyan,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
                 }
 
                 Row(
